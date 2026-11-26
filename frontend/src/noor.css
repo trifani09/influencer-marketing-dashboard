@@ -1,71 +1,33 @@
 /* Visual language adapted from the supplied reference screen recording. */
 .app-shell {
-  background: #f1faf9;
-  color: #171a1d;
+  background: #f5f7f5;
+  color: #252b28;
 }
 .sidebar {
-  display: none;
+  display: flex;
+  width: 248px;
+  background: var(--noor-surface);
+  border-color: var(--noor-border);
 }
 .main {
-  margin-left: 0;
-  background: #f1faf9;
+  margin-left: 248px;
+  background: var(--noor-bg);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
 .topbar {
-  height: 58px;
-  padding: 0 max(28px, calc((100vw - 1320px) / 2));
-  background: #fff;
-  border-bottom: 1px solid #e8eeee;
-  justify-content: flex-start;
-  gap: 0;
+  height: 64px;
+  padding: 0 32px;
+  background: var(--noor-surface);
+  border-bottom: 1px solid var(--noor-border);
+  justify-content: space-between;
+  gap: 12px;
 }
-.noor-logo {
-  border: 0;
-  background: none;
-  padding: 0;
-  font:
-    800 22px Manrope,
-    sans-serif;
-  letter-spacing: -0.6px;
-  color: #192e9a;
-  white-space: nowrap;
-}
-.noor-logo span {
-  color: #30c4b7;
-  font-size: inherit;
-}
-.primary-nav {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  margin-left: 34px;
-  height: 100%;
-}
-.primary-nav button,
-.feature-nav button {
-  height: 100%;
-  border: 0;
-  background: transparent;
-  color: #9a9e9e;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 0;
-  position: relative;
-}
-.primary-nav button:hover,
-.primary-nav button.selected {
-  color: #252a2c;
-}
-.primary-nav button.selected:after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #273ba3;
+.topbar-title {
+  margin: 0;
+  color: var(--noor-text);
+  font: 700 17px Manrope, sans-serif;
 }
 .top-actions {
   margin-left: auto;
@@ -95,7 +57,7 @@
   border: 1px solid var(--noor-border);
   border-radius: 10px;
   background: var(--noor-surface);
-  box-shadow: 0 16px 40px #10050b66;
+  box-shadow: 0 16px 40px #26352c1a;
 }
 .account-menu button {
   display: flex;
@@ -186,35 +148,6 @@
   background: #e9efed;
   color: #76817d;
 }
-.feature-nav {
-  height: 43px;
-  padding: 0 max(28px, calc((100vw - 1320px) / 2));
-  display: flex;
-  align-items: center;
-  gap: 27px;
-  background: #fff;
-  border-bottom: 1px solid #edf1f0;
-}
-.feature-nav button {
-  font-size: 14px;
-  font-weight: 400;
-  color: #8d9494;
-  white-space: nowrap;
-}
-.feature-nav button.selected,
-.feature-nav button:hover {
-  color: #303739;
-  font-weight: 600;
-}
-.feature-nav button.selected:after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #303a9e;
-}
 .page-wrap {
   max-width: 1320px;
   width: 100%;
@@ -251,11 +184,11 @@
   border-radius: 3px;
 }
 .button-dark {
-  background: #20359a;
-  border-color: #20359a;
+  background: #f1768d;
+  border-color: #f1768d;
 }
 .button-dark:hover {
-  background: #162878;
+  background: #d85170;
 }
 .button-outline,
 .select-button,
@@ -272,7 +205,7 @@
 }
 .progress i {
   border-radius: 1px;
-  background: #38c5b9;
+  background: #f1768d;
 }
 .brand-stamp {
   border-radius: 3px;
@@ -496,36 +429,31 @@
   color: #488c82;
 }
 .campaign-card .progress i {
-  background: #35c6b9;
+  background: #f1768d;
 }
 .brand-dot {
-  color: #31c5b7;
+  color: #f1768d;
 }
 .text-link {
   color: #27419e;
 }
 .nav-item.active {
-  background: #e6f3f1;
-  color: #1f8881;
+  background: #fff0f2;
+  color: #d85170;
 }
 @media (max-width: 820px) {
-  .menu-button {
-    display: none;
+  .main {
+    margin-left: 0;
+  }
+  .menu-button,
+  .mobile-close {
+    display: grid;
+  }
+  .backdrop {
+    display: block;
   }
   .topbar {
     padding: 0 18px;
-  }
-  .feature-nav {
-    padding: 0 18px;
-    gap: 20px;
-    overflow: auto;
-  }
-  .primary-nav {
-    gap: 15px;
-    margin-left: 23px;
-  }
-  .primary-nav button {
-    font-size: 14px;
   }
   .page-wrap {
     padding: 22px 18px 0;
@@ -547,18 +475,6 @@
     gap: 10px;
     font-size: 14px;
   }
-  .noor-logo {
-    font-size: 18px;
-  }
-  .primary-nav {
-    gap: 12px;
-    margin-left: 18px;
-    overflow: auto;
-  }
-  .primary-nav button {
-    font-size: 14px;
-    white-space: nowrap;
-  }
   .noor-user span,
   .noor-user > svg,
   .help-button {
@@ -566,14 +482,6 @@
   }
   .top-actions {
     gap: 4px;
-  }
-  .feature-nav {
-    height: 40px;
-    padding: 0 12px;
-    gap: 18px;
-  }
-  .feature-nav button {
-    font-size: 14px;
   }
   .page-wrap {
     padding: 18px 12px 0;
@@ -938,22 +846,22 @@
   margin: 8px 0 0;
 }
 
-/* Noor Creative palette: burgundy, plum, soft white, and signature pink. */
+/* Noor Creative palette: soft neutrals and muted sage. */
 :root {
-  color-scheme: dark;
-  --ink: #fff5f5;
-  --muted: #c5aab3;
-  --line: #48222f;
-  --paper: #29111c;
+  color-scheme: light;
+  --ink: #252b28;
+  --muted: #77817b;
+  --line: #e3e8e4;
+  --paper: #fff;
   --green: #f1768d;
   --green-dark: #d85170;
-  --orange: #f5a4b3;
-  --noor-bg: #1a080f;
-  --noor-surface: #25101a;
-  --noor-raised: #321421;
-  --noor-border: #48222f;
-  --noor-text: #fff5f5;
-  --noor-muted: #c5aab3;
+  --orange: #ffa1b1;
+  --noor-bg: #f5f7f5;
+  --noor-surface: #fff;
+  --noor-raised: #f0f4f1;
+  --noor-border: #e1e7e2;
+  --noor-text: #252b28;
+  --noor-muted: #707b74;
   --noor-pink: #f1768d;
   --noor-pink-light: #ffa1b1;
 }
@@ -971,35 +879,35 @@ body {
   color: var(--noor-text);
 }
 
-.topbar,
-.feature-nav {
-  background: #1d0a12;
+.sidebar,
+.topbar {
+  background: var(--noor-surface);
   border-color: var(--noor-border);
 }
 
-.noor-logo {
-  color: #fff5f5;
-}
-
-.noor-logo span,
-.noor-user:hover,
-.primary-nav button.selected,
-.primary-nav button:hover,
-.feature-nav button.selected,
-.feature-nav button:hover {
+.noor-user:hover {
   color: var(--noor-pink);
 }
 
+.brand {
+  color: var(--noor-text);
+}
+
+.brand-mark {
+  background: var(--noor-pink);
+}
+
 .noor-user,
-.noor-user small,
-.feature-nav button,
-.primary-nav button {
+.noor-user small {
   color: var(--noor-muted);
 }
 
-.primary-nav button.selected::after,
-.feature-nav button.selected::after {
-  background: var(--noor-pink);
+.account-menu {
+  box-shadow: 0 16px 40px #26352c1a;
+}
+
+.nav-title {
+  color: #8a948e;
 }
 
 .panel,
@@ -1032,7 +940,7 @@ body {
 .settings-panel,
 .view-calc,
 .noor-result {
-  box-shadow: 0 14px 36px #10050b66;
+  box-shadow: 0 8px 24px #26352c0a;
 }
 
 .panel-heading h2,
@@ -1138,13 +1046,13 @@ body {
 }
 
 .auth-form label {
-  color: #f5dce2;
+  color: #454e49;
 }
 
 .noor-search input::placeholder,
 .import-url-control input::placeholder,
 .auth-input-wrap input::placeholder {
-  color: #b38e9a;
+  color: #98a19b;
 }
 
 .noor-search button,
@@ -1216,7 +1124,11 @@ body {
 .sample-note > span,
 .status-active,
 .refresh-state {
-  color: var(--noor-pink-light);
+  color: #d85170;
+}
+
+.nav-item.active {
+  background: #fff0f2;
 }
 
 .metric-icon.peach,
@@ -1234,8 +1146,8 @@ body {
 .sample-tag,
 .source-badge,
 .brand-stamp {
-  background: #48202f;
-  color: #ffdbe2;
+background: #fff0f2;
+color: #a63e56;
 }
 
 .campaign-row,
@@ -1261,17 +1173,17 @@ body {
 }
 
 .table-wrap table th {
-  color: #d5b8c0;
-  background: #301522;
+  color: #66716b;
+  background: #f3f6f3;
 }
 
 .table-wrap table td {
-  color: #f4e6e9;
+  color: var(--noor-text);
   border-color: var(--noor-border);
 }
 
 .table-wrap table tbody tr:hover {
-  background: #321421;
+  background: #f7f9f7;
 }
 
 .table-footer,
@@ -1282,13 +1194,13 @@ body {
 
 .page-number.active {
   background: var(--noor-pink);
-  color: #2a0b15;
+  color: #fff;
 }
 
 .progress,
 .campaign-progress,
 .platform-bar {
-  background: #4a2935;
+  background: #e8ede9;
 }
 
 .progress i,
@@ -1306,7 +1218,7 @@ body {
 }
 
 .modal-backdrop {
-  background: #11060cbf;
+  background: #202a2466;
 }
 
 .modal-head,
@@ -1336,25 +1248,25 @@ body {
 .auth-success,
 .auth-error,
 .source-badge {
-  background: #321421;
+  background: #fff0f2;
   color: var(--noor-text);
 }
 
 .import-alert.error,
 .auth-error {
-  background: #451b2a;
-  color: #ffd9df;
+  background: #faeeee;
+  color: #944b4b;
 }
 
 .import-alert.warning,
 .auth-notice {
-  background: #3a202c;
-  color: #f5dce2;
+  background: #fbf5e9;
+  color: #80683c;
 }
 
 .auth-success {
-  background: #30212a;
-  color: #ffdce3;
+  background: #fff0f2;
+  color: #a63e56;
 }
 
 .auth-screen,
@@ -1364,8 +1276,12 @@ body {
 
 .auth-brand-panel {
   background:
-    radial-gradient(circle at 82% 18%, #7b2943 0, transparent 34%),
-    linear-gradient(145deg, #19080f, #2b0d19 62%, #4a172a);
+    radial-gradient(circle at 82% 18%, #f6dce2 0, transparent 34%),
+    linear-gradient(145deg, #fff7f8, #fbecef 62%, #f6dce2);
+  color: var(--noor-text);
+}
+
+.auth-brand-copy h1 {
   color: var(--noor-text);
 }
 
@@ -1391,12 +1307,12 @@ body {
 .auth-subtitle,
 .auth-switch,
 .auth-loading {
-  color: #d7bcc4;
+  color: #707b74;
 }
 
 .auth-input-wrap:focus-within {
   border-color: var(--noor-pink);
-  box-shadow: 0 0 0 3px #f1768d2b;
+  box-shadow: 0 0 0 3px #f1768d24;
 }
 
 .auth-switch button,
@@ -1405,12 +1321,12 @@ body {
 }
 
 .auth-switch button:hover {
-  color: #ffd3dc;
+  color: #d85170;
 }
 
 .noor-user .top-avatar {
-  background: #48202f;
-  color: #ffdbe2;
+  background: #fff0f2;
+  color: #a63e56;
 }
 
 .noor-result-stats {
@@ -1422,11 +1338,11 @@ body {
 }
 
 .noor-result-chart .recharts-cartesian-grid line {
-  stroke: #573542;
+  stroke: #e1e7e2;
 }
 
 .noor-result-chart .recharts-text {
-  fill: #c5aab3;
+  fill: #707b74;
 }
 
 @media (max-width: 760px) {

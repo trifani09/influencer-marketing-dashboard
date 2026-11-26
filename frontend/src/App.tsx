@@ -1,17 +1,14 @@
 import { useMemo, useState } from "react";
 import {
-  Activity,
   ArrowDown,
   ArrowDownUp,
   ArrowRight,
   ArrowUpRight,
-  Bell,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CircleHelp,
   Command,
   Download,
   Ellipsis,
@@ -32,7 +29,6 @@ import {
   Users,
   UserRound,
   Video,
-  Wallet,
   X,
 } from "lucide-react";
 import {
@@ -160,12 +156,10 @@ const trends = [
   { month: "Dec", reach: 100, engagement: 81 },
 ];
 const nav = [
-  { label: "Overview", icon: LayoutDashboard },
-  { label: "Discovery", icon: Sparkles },
-  { label: "Influencers", icon: Users },
-  { label: "Campaigns", icon: Target },
-  { label: "Calculator", icon: Gauge },
-  { label: "Analytics", icon: Activity },
+  { label: "Dashboard", page: "Overview", icon: LayoutDashboard },
+  { label: "Influencers", page: "Influencers", icon: Users },
+  { label: "Campaigns", page: "Campaigns", icon: Target },
+  { label: "Calculator", page: "Calculator", icon: Gauge },
 ];
 const money = (n: number) => "$" + n.toLocaleString("en-US");
 const followerMetric = (p: Influencer) =>
@@ -235,7 +229,7 @@ function App() {
       JSON.parse(localStorage.getItem(campaignsStorageKey) || "null") ||
       starterCampaigns,
   );
-  const [page, setPage] = useState("Calculator"),
+  const [page, setPage] = useState("Overview"),
     [query, setQuery] = useState(""),
     [platform, setPlatform] = useState("All platforms"),
     [modal, setModal] = useState(""),
@@ -501,35 +495,23 @@ function App() {
             <X size={17} />
           </button>
         </div>
-        <div className="workspace-label">
-          WORKSPACE <ChevronDown size={13} />
-        </div>
-        <div className="workspace">
-          <span className="workspace-icon">N</span>
-          <span>
-            <b>Noor Creative</b>
-            <small>Agency workspace</small>
-          </span>
-          <Ellipsis size={18} className="muted" />
-        </div>
         <div className="nav-title">MENU</div>
         <nav>
-          {nav.map(({ label, icon: Icon }) => (
+          {nav.map(({ label, page: destination, icon: Icon }) => (
             <button
               key={label}
-              className={`nav-item ${page === label ? "active" : ""}`}
+              className={`nav-item ${page === destination ? "active" : ""}`}
               onClick={() => {
-                setPage(label);
+                setPage(destination);
                 setMobileOpen(false);
               }}
             >
               <Icon size={17} />
               <span>{label}</span>
-              {label === "Campaigns" && <span className="nav-count">4</span>}
             </button>
           ))}
         </nav>
-        <div className="nav-title tools-label">WORKSPACE</div>
+        <div className="nav-title tools-label">PREFERENCES</div>
         <button
           className={`nav-item ${page === "Settings" ? "active" : ""}`}
           onClick={() => setPage("Settings")}
@@ -537,29 +519,6 @@ function App() {
           <Settings size={17} />
           <span>Settings</span>
         </button>
-        <div className="sidebar-bottom">
-          <div className="plan-card">
-            <div className="plan-icon">
-              <Sparkles size={15} />
-            </div>
-            <b>A little more room?</b>
-            <p>You’re using 78% of your creator limit.</p>
-            <div className="progress">
-              <i style={{ width: "78%" }} />
-            </div>
-            <button onClick={() => toast("Plan details are coming soon")}>
-              Explore plans <ArrowRight size={14} />
-            </button>
-          </div>
-          <div className="profile-switch">
-            <div className="user-avatar">JD</div>
-            <span>
-              <b>Jamie Davis</b>
-              <small>Studio admin</small>
-            </span>
-            <Ellipsis size={18} className="muted" />
-          </div>
-        </div>
       </aside>
       {mobileOpen && (
         <div className="backdrop" onClick={() => setMobileOpen(false)} />
@@ -577,53 +536,11 @@ function App() {
           >
             <Menu size={20} />
           </button>
-          <button className="noor-logo" onClick={() => setPage("Overview")}>
-            Noor<span> Creative</span>
-          </button>
-          <nav className="primary-nav">
-            <button
-              className={page === "Campaigns" ? "selected" : ""}
-              onClick={() => setPage("Campaigns")}
-            >
-              CAMPAIGNS
-            </button>
-            <button
-              className={
-                ["Discovery", "Influencers"].includes(page) ? "selected" : ""
-              }
-              onClick={() => setPage("Discovery")}
-            >
-              DISCOVERY
-            </button>
-            <button onClick={() => setPage("Influencers")}>CONTACT</button>
-            <button
-              onClick={() =>
-                toast("Payment tracking will be available in a future version")
-              }
-            >
-              PAYMENT
-            </button>
-            <button
-              className={page === "Settings" ? "selected" : ""}
-              onClick={() => setPage("Settings")}
-            >
-              INTEGRATION
-            </button>
-          </nav>
+          <h1 className="topbar-title">
+            {nav.find(({ page: destination }) => destination === page)
+              ?.label ?? (page === "Settings" ? "Settings" : "Add influencer")}
+          </h1>
           <div className="top-actions">
-            <button
-              className="icon-button help-button"
-              onClick={() => toast("Help center is coming soon")}
-            >
-              <CircleHelp size={18} />
-            </button>
-            <button
-              className="icon-button bell-button"
-              onClick={() => toast("You’re all caught up")}
-            >
-              <Bell size={18} />
-              <i />
-            </button>
             <div
               className="account-menu-wrap"
               onBlur={(event) => {
@@ -669,55 +586,6 @@ function App() {
             </div>
           </div>
         </header>
-        <nav className="feature-nav">
-          <button
-            className={
-              ["Discovery", "Influencers", "Overview"].includes(page)
-                ? "selected"
-                : ""
-            }
-            onClick={() => setPage("Discovery")}
-          >
-            Influencer Search
-          </button>
-          <button
-            onClick={() => {
-              setPage("Discovery");
-              toast("Lookalike discovery uses your saved creators");
-            }}
-          >
-            Influencer Lookalike
-          </button>
-          <button
-            onClick={() => {
-              setPage("Discovery");
-              toast("Content search is available for your local creator list");
-            }}
-          >
-            Content Search
-          </button>
-          <button
-            className={page === "Analytics" ? "selected" : ""}
-            onClick={() => setPage("Analytics")}
-          >
-            Brand Tagged Tracking
-          </button>
-          <button
-            className={page === "Calculator" ? "selected" : ""}
-            onClick={() => setPage("Calculator")}
-          >
-            Engagement Calculator
-          </button>
-          <button
-            onClick={() => {
-              setRefreshTarget(null);
-              setRefreshUrl("");
-              setPage("Import");
-            }}
-          >
-            Add influencer
-          </button>
-        </nav>
         <div className="page-wrap">
           {page === "Overview" && (
             <>
@@ -803,9 +671,9 @@ function App() {
                     </div>
                     <button
                       className="select-button"
-                      onClick={() => setPage("Analytics")}
+                      onClick={() => setPage("Campaigns")}
                     >
-                      Last 12 months <ChevronDown size={14} />
+                      View campaigns <ArrowRight size={14} />
                     </button>
                   </div>
                   <div className="chart-legend">
@@ -833,7 +701,7 @@ function App() {
                             <stop
                               offset="0%"
                               stopColor="#f1768d"
-                              stopOpacity={0.25}
+                              stopOpacity={0.2}
                             />
                             <stop
                               offset="95%"
@@ -842,22 +710,22 @@ function App() {
                             />
                           </linearGradient>
                         </defs>
-                        <CartesianGrid vertical={false} stroke="#573542" />
+                        <CartesianGrid vertical={false} stroke="#e1e7e2" />
                         <XAxis
                           dataKey="month"
                           axisLine={false}
                           tickLine={false}
-                          tick={{ fill: "#c5aab3", fontSize: 13 }}
+                          tick={{ fill: "#707b74", fontSize: 13 }}
                           dy={8}
                         />
                         <YAxis
                           axisLine={false}
                           tickLine={false}
-                          tick={{ fill: "#c5aab3", fontSize: 13 }}
+                          tick={{ fill: "#707b74", fontSize: 13 }}
                         />
                         <Tooltip
                           contentStyle={{
-                            border: "1px solid #48222f",
+                            border: "1px solid #e1e7e2",
                             borderRadius: 12,
                             fontSize: 14,
                           }}
@@ -889,7 +757,7 @@ function App() {
                     </div>
                     <button
                       className="icon-button"
-                      onClick={() => setPage("Discovery")}
+                      onClick={() => setPage("Influencers")}
                     >
                       <ArrowUpRight size={17} />
                     </button>
@@ -1054,23 +922,15 @@ function App() {
               </div>
             </>
           )}
-          {["Influencers", "Discovery"].includes(page) && (
+          {page === "Influencers" && (
             <>
               <div className="welcome-row compact-welcome">
                 <div>
                   <div className="eyebrow">
                     <span className="eyebrow-mark">✳</span> CREATOR NETWORK
                   </div>
-                  <h1>
-                    {page === "Discovery"
-                      ? "Find your next great fit"
-                      : "Your influencers"}
-                  </h1>
-                  <p>
-                    {page === "Discovery"
-                      ? "Explore your roster and find creators that fit the brief."
-                      : "One home for every creator relationship."}
-                  </p>
+                  <h1>Your influencers</h1>
+                  <p>One home for every creator relationship.</p>
                 </div>
                 <button
                   className="button button-dark"
@@ -1079,18 +939,6 @@ function App() {
                   <Plus size={16} /> Add influencer
                 </button>
               </div>
-              {page === "Discovery" && (
-                <div className="discovery-callout">
-                  <Sparkles size={17} />
-                  <span>
-                    <b>Creator discovery, made thoughtful.</b>{" "}
-                    Browse your saved creators or add creators you’ve vetted.
-                  </span>
-                  <button onClick={() => setPage("Influencers")}>
-                    Open your database <ArrowRight size={14} />
-                  </button>
-                </div>
-              )}
               <section className="panel directory-panel">
                 <div className="directory-toolbar">
                   <div className="search-box">
@@ -1541,209 +1389,6 @@ function App() {
                   <span>(likes + comments) ÷ views × 100</span>
                 </section>
               </details>
-            </>
-          )}
-          {page === "Analytics" && (
-            <>
-              <div className="welcome-row compact-welcome">
-                <div>
-                  <div className="eyebrow">
-                    <span className="eyebrow-mark">✳</span> INSIGHTS & REPORTS
-                  </div>
-                  <h1>See the bigger picture</h1>
-                  <p>A thoughtful overview of your creator partnerships.</p>
-                </div>
-                <button className="button button-outline" onClick={exportCsv}>
-                  <Download size={15} /> Export report
-                </button>
-              </div>
-              <div className="metric-grid analytics-metrics">
-                {[
-                  {
-                    label: "Total creator reach",
-                    value: compactCount(followers),
-                    icon: Users,
-                    tint: "sage",
-                  },
-                  {
-                    label: "Estimated total views",
-                    value: compactCount(views),
-                    icon: Video,
-                    tint: "peach",
-                  },
-                  {
-                    label: "Avg. engagement rate",
-                    value: avgEng.toFixed(1) + "%",
-                    icon: Heart,
-                    tint: "lavender",
-                  },
-                  {
-                    label: "Campaign investment",
-                    value: money(budget),
-                    icon: Wallet,
-                    tint: "butter",
-                  },
-                ].map((m) => (
-                  <div className="metric-card" key={m.label}>
-                    <div className="metric-top">
-                      <span>{m.label}</span>
-                      <span className={`metric-icon ${m.tint}`}>
-                        <m.icon size={16} />
-                      </span>
-                    </div>
-                    <div className="metric-value">{m.value}</div>
-                    <div className="metric-foot">
-                      <span className="positive">
-                        <ArrowUpRight size={14} /> 12.4%
-                      </span>
-                      <span>vs. previous period</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <section className="panel performance-panel analytics-chart">
-                <div className="panel-heading">
-                  <div>
-                    <h2>Performance over time</h2>
-                    <p>Reach growth and engagement trend by month</p>
-                  </div>
-                  <button className="select-button">
-                    Jan – Dec 2025 <ChevronDown size={14} />
-                  </button>
-                </div>
-                <div className="chart-legend">
-                  <strong>
-                    8.42M <span>total reach</span>
-                  </strong>
-                  <strong className="engage-legend">
-                    5.8% <span>avg. engagement</span>
-                  </strong>
-                </div>
-                <div className="chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart
-                      data={trends}
-                      margin={{ top: 10, right: 10, left: -18, bottom: 0 }}
-                    >
-                      <defs>
-                        <linearGradient
-                          id="reachFill2"
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="1"
-                        >
-                          <stop
-                            offset="0%"
-                            stopColor="#f1768d"
-                            stopOpacity={0.25}
-                          />
-                          <stop
-                            offset="95%"
-                            stopColor="#f1768d"
-                            stopOpacity={0}
-                          />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid vertical={false} stroke="#573542" />
-                      <XAxis
-                        dataKey="month"
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fill: "#c5aab3", fontSize: 13 }}
-                        dy={8}
-                      />
-                      <YAxis
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fill: "#c5aab3", fontSize: 13 }}
-                      />
-                      <Tooltip />
-                      <Area
-                        type="monotone"
-                        dataKey="reach"
-                        stroke="#f1768d"
-                        strokeWidth={2.5}
-                        fill="url(#reachFill2)"
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="engagement"
-                        stroke="#ffa1b1"
-                        strokeWidth={2}
-                        fill="transparent"
-                        strokeDasharray="4 4"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </section>
-              <div className="bottom-grid">
-                <section className="panel campaigns-panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Budget vs. spend</h2>
-                      <p>Campaign investment at a glance</p>
-                    </div>
-                  </div>
-                  {campaigns.map((c) => (
-                    <div className="budget-row" key={c.id}>
-                      <span>{c.name}</span>
-                      <b>
-                        {money(c.spent)} <small>of {money(c.budget)}</small>
-                      </b>
-                      <div className="progress">
-                        <i
-                          style={{ width: `${(c.spent / c.budget) * 100}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </section>
-                <section className="panel top-creators">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Top creators</h2>
-                      <p>Ranked by engagement rate</p>
-                    </div>
-                  </div>
-                  {[...people]
-                    .sort(
-                      (a, b) =>
-                        (engagementMetric(b) ?? -1) -
-                        (engagementMetric(a) ?? -1),
-                    )
-                    .slice(0, 4)
-                    .map((p, i) => (
-                      <button
-                        className="spotlight-row"
-                        key={p.id}
-                        onClick={() => setSelected(p)}
-                      >
-                        <span className="rank">0{i + 1}</span>
-                        <Avatar p={p} size={35} />
-                        <span className="spotlight-name">
-                          <b>{p.name}</b>
-                          <small>{p.platform}</small>
-                        </span>
-                        <span className="spotlight-score">
-                          <b>
-                            {engagementMetric(p) === null
-                              ? "—"
-                              : `${engagementMetric(p)}%`}
-                          </b>
-                        </span>
-                      </button>
-                    ))}
-                </section>
-              </div>
-              <div className="sample-note">
-                <span>
-                  <Sparkles size={13} /> Sample workspace
-                </span>{" "}
-                Historical trend chart is illustrative sample data; other
-                metrics are calculated from your local records.
-              </div>
             </>
           )}
           {page === "Import" && (
