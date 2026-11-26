@@ -15,9 +15,15 @@ import {
   X,
 } from "lucide-react";
 import type { ImportedProfile, SocialPlatform } from "./profileTypes";
+import { compactCount } from "./formatters";
 import { useAuth } from "./Auth";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const API_ORIGIN = API_BASE
+  ? new URL(API_BASE, window.location.origin).origin
+  : import.meta.env.DEV
+    ? `${window.location.protocol}//${window.location.hostname}:3001`
+    : window.location.origin;
 
 type Props = {
   onClose: () => void;
@@ -93,11 +99,7 @@ export default function ProfileImport({
         if (active) setApiOffline(true);
       });
     const receive = (event: MessageEvent) => {
-      const allowedOrigin = API_BASE
-        ? new URL(API_BASE).origin
-        : window.location.origin;
-
-      if (event.origin !== allowedOrigin) return;
+      if (event.origin !== API_ORIGIN) return;
       if (event.data?.type === "creator-profile-import") {
         setPreview(event.data.profile as ImportedProfile);
         setError(null);
@@ -164,6 +166,12 @@ export default function ProfileImport({
           : preview?.dataSource === "meta-business-discovery"
             ? "META BUSINESS DISCOVERY"
             : "INSTAGRAM API";
+  const engagementSampleCount =
+    preview?.engagementSampleCount ??
+    preview?.recentContent.filter(
+      (item) => item.likes !== null && item.comments !== null,
+    ).length ??
+    0;
   const authorizeLabel =
     platform === "Instagram" && instagramMode === "business-discovery"
       ? "Connect with Meta"
@@ -334,7 +342,11 @@ export default function ProfileImport({
             <div className="preview-fields">
               <div>
                 <span>Followers</span>
-                <b>{display(preview.followerCount)}</b>
+                <b>
+                  {preview.followerCount === null
+                    ? display(preview.followerCount)
+                    : compactCount(preview.followerCount)}
+                </b>
               </div>
               <div>
                 <span>Following</span>
@@ -352,8 +364,13 @@ export default function ProfileImport({
                     : `${preview.engagementRate}%`}
                   <small>
                     {preview.engagementRate === null
-                      ? "No complete recent-content sample"
-                      : "Calculated from provider content"}
+                      ? engagementSampleCount === 0
+                        ? "No posts with complete likes/comments data"
+                        : preview.followerCount === null ||
+                            preview.followerCount <= 0
+                          ? "Follower count unavailable"
+                          : "Engagement rate unavailable from provider data"
+                      : `Based on ${engagementSampleCount} of ${preview.recentContent.length} recent posts`}
                   </small>
                 </b>
               </div>

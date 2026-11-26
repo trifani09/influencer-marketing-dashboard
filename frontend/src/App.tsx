@@ -46,6 +46,7 @@ import {
 } from "recharts";
 import ProfileImport from "./ProfileImport";
 import type { ImportedProfile } from "./profileTypes";
+import { compactCount } from "./formatters";
 import { useAuth } from "./Auth";
 
 type Influencer = {
@@ -80,136 +81,16 @@ type Campaign = {
   creators: number;
   color: string;
 };
-const starterPeople: Influencer[] = [
-  {
-    id: 1,
-    name: "Sofia Laurent",
-    handle: "@sofialaurent",
-    platform: "Instagram",
-    niche: "Beauty",
-    country: "France",
-    followers: 284000,
-    views: 86400,
-    engagement: 4.8,
-    price: 2400,
-    email: "sofia@example.com",
-    color: "#ead4c8",
-    initials: "SL",
-    status: "Active",
-  },
-  {
-    id: 2,
-    name: "Marcus Chen",
-    handle: "@marcuscreates",
-    platform: "TikTok",
-    niche: "Lifestyle",
-    country: "United States",
-    followers: 512000,
-    views: 241000,
-    engagement: 6.2,
-    price: 3800,
-    email: "marcus@example.com",
-    color: "#c9d9d4",
-    initials: "MC",
-    status: "Active",
-  },
-  {
-    id: 3,
-    name: "Amara Okafor",
-    handle: "@amara.studio",
-    platform: "Instagram",
-    niche: "Fashion",
-    country: "United Kingdom",
-    followers: 176000,
-    views: 52900,
-    engagement: 5.4,
-    price: 1800,
-    email: "amara@example.com",
-    color: "#e8d8b8",
-    initials: "AO",
-    status: "Active",
-  },
-  {
-    id: 4,
-    name: "Diego Rivera",
-    handle: "@diegorivera",
-    platform: "YouTube",
-    niche: "Travel",
-    country: "Mexico",
-    followers: 428000,
-    views: 162000,
-    engagement: 3.9,
-    price: 4200,
-    email: "diego@example.com",
-    color: "#d5d1e8",
-    initials: "DR",
-    status: "Active",
-  },
-  {
-    id: 5,
-    name: "Hana Kim",
-    handle: "@hanakim.daily",
-    platform: "TikTok",
-    niche: "Beauty",
-    country: "South Korea",
-    followers: 936000,
-    views: 385000,
-    engagement: 7.1,
-    price: 5600,
-    email: "hana@example.com",
-    color: "#ead4df",
-    initials: "HK",
-    status: "Active",
-  },
-  {
-    id: 6,
-    name: "Olivia Bennett",
-    handle: "@livbyolivia",
-    platform: "Instagram",
-    niche: "Lifestyle",
-    country: "Australia",
-    followers: 128000,
-    views: 41800,
-    engagement: 4.1,
-    price: 1250,
-    email: "olivia@example.com",
-    color: "#d8e1bd",
-    initials: "OB",
-    status: "Review",
-  },
-  {
-    id: 7,
-    name: "Ravi Patel",
-    handle: "@ravi.eats",
-    platform: "YouTube",
-    niche: "Food",
-    country: "India",
-    followers: 342000,
-    views: 116000,
-    engagement: 5.7,
-    price: 3100,
-    email: "ravi@example.com",
-    color: "#edd3b8",
-    initials: "RP",
-    status: "Active",
-  },
-  {
-    id: 8,
-    name: "Lena Fischer",
-    handle: "@lenafischer",
-    platform: "Instagram",
-    niche: "Fashion",
-    country: "Germany",
-    followers: 694000,
-    views: 203000,
-    engagement: 3.6,
-    price: 4900,
-    email: "lena@example.com",
-    color: "#d5dfeb",
-    initials: "LF",
-    status: "Active",
-  },
-];
+const starterHandles = new Set([
+  "@sofialaurent",
+  "@marcuscreates",
+  "@amara.studio",
+  "@diegorivera",
+  "@hanakim.daily",
+  "@livbyolivia",
+  "@ravi.eats",
+  "@lenafischer",
+]);
 const starterCampaigns: Campaign[] = [
   {
     id: 1,
@@ -287,12 +168,6 @@ const nav = [
   { label: "Analytics", icon: Activity },
 ];
 const money = (n: number) => "$" + n.toLocaleString("en-US");
-const compact = (n: number) =>
-  n >= 1e6
-    ? (n / 1e6).toFixed(1) + "M"
-    : n >= 1e3
-      ? Math.round(n / 1000) + "K"
-      : String(n);
 const followerMetric = (p: Influencer) =>
   p.externalProfile ? p.externalProfile.followerCount : p.followers;
 const engagementMetric = (p: Influencer) =>
@@ -315,6 +190,11 @@ const displayMetric = (
   value: number | null,
   formatter: (n: number) => string,
 ) => (value === null ? "—" : formatter(value));
+const engagementSampleCount = (profile: ImportedProfile) =>
+  profile.engagementSampleCount ??
+  profile.recentContent.filter(
+    (item) => item.likes !== null && item.comments !== null,
+  ).length;
 function Avatar({ p, size = 40 }: { p: Influencer; size?: number }) {
   return (
     <span
@@ -338,11 +218,18 @@ function App() {
   const { user, signOut } = useAuth();
   const peopleStorageKey = `creatorly-people:${user.id}`;
   const campaignsStorageKey = `creatorly-campaigns:${user.id}`;
-  const [people, setPeople] = useState<Influencer[]>(
-    () =>
-      JSON.parse(localStorage.getItem(peopleStorageKey) || "null") ||
-      starterPeople,
-  );
+  const [people, setPeople] = useState<Influencer[]>(() => {
+    const stored: Influencer[] =
+      JSON.parse(localStorage.getItem(peopleStorageKey) || "[]") || [];
+    const actualPeople = stored.filter(
+      (person) =>
+        person.externalProfile ||
+        !starterHandles.has(person.handle.toLowerCase()),
+    );
+    if (actualPeople.length !== stored.length)
+      localStorage.setItem(peopleStorageKey, JSON.stringify(actualPeople));
+    return actualPeople;
+  });
   const [campaigns, setCampaigns] = useState<Campaign[]>(
     () =>
       JSON.parse(localStorage.getItem(campaignsStorageKey) || "null") ||
@@ -882,7 +769,7 @@ function App() {
                   },
                   {
                     label: "Total reach",
-                    value: compact(followers),
+                    value: compactCount(followers),
                     change: "+18.4%",
                     icon: Video,
                     tint: "butter",
@@ -1039,7 +926,7 @@ function App() {
                               }}
                             />
                           </div>
-                          <b>{compact(total)}</b>
+                          <b>{compactCount(total)}</b>
                         </div>
                       );
                     })}
@@ -1196,8 +1083,8 @@ function App() {
                 <div className="discovery-callout">
                   <Sparkles size={17} />
                   <span>
-                    <b>Creator discovery, made thoughtful.</b> Browse your
-                    sample roster or add creators you’ve vetted.
+                    <b>Creator discovery, made thoughtful.</b>{" "}
+                    Browse your saved creators or add creators you’ve vetted.
                   </span>
                   <button onClick={() => setPage("Influencers")}>
                     Open your database <ArrowRight size={14} />
@@ -1289,8 +1176,10 @@ function App() {
                             </span>
                           </td>
                           <td>{p.niche}</td>
-                          <td>{displayMetric(followerMetric(p), compact)}</td>
-                          <td>{displayMetric(viewsMetric(p), compact)}</td>
+                          <td>
+                            {displayMetric(followerMetric(p), compactCount)}
+                          </td>
+                          <td>{displayMetric(viewsMetric(p), compactCount)}</td>
                           <td>
                             <span className="engagement-pill">
                               {engagementMetric(p) === null
@@ -1335,15 +1224,16 @@ function App() {
                   </table>
                   {filtered.length === 0 && (
                     <div className="empty-state">
-                      No creators match your search. Try another name or
-                      platform.
+                      {people.length === 0
+                        ? "No influencers saved yet. Add an influencer or analyze a profile and save it here."
+                        : "No creators match your search. Try another name or platform."}
                     </div>
                   )}
                 </div>
                 <div className="table-footer">
                   <span>
                     Showing <b>{filtered.length}</b> of <b>{people.length}</b>{" "}
-                    creators <span className="sample-tag">Sample data</span>
+                    creators
                   </span>
                   <div>
                     <button className="icon-button disabled">
@@ -1548,8 +1438,13 @@ function App() {
                   )}
                   <p className="profile-analysis-note">
                     Berdasarkan {analysisProfile.recentContent.length} konten
-                    terbaru yang dikembalikan provider. Data yang tidak tersedia
-                    tidak diestimasi.
+                    terbaru.{" "}
+                    {analysisProfile.engagementRate === null
+                      ? engagementSampleCount(analysisProfile) === 0
+                        ? "No recent posts have complete likes/comments data. "
+                        : "The provider did not return a usable engagement rate. "
+                      : `Engagement is based on ${engagementSampleCount(analysisProfile)} posts with likes and comments available. `}
+                    Data yang tidak tersedia tidak diestimasi.
                   </p>
                 </section>
               )}
@@ -1666,13 +1561,13 @@ function App() {
                 {[
                   {
                     label: "Total creator reach",
-                    value: compact(followers),
+                    value: compactCount(followers),
                     icon: Users,
                     tint: "sage",
                   },
                   {
                     label: "Estimated total views",
-                    value: compact(views),
+                    value: compactCount(views),
                     icon: Video,
                     tint: "peach",
                   },
@@ -2165,9 +2060,9 @@ function App() {
                   {selected.externalProfile
                     ? displayMetric(
                         selected.externalProfile.followerCount,
-                        (n) => n.toLocaleString(),
+                        compactCount,
                       )
-                    : selected.followers.toLocaleString()}
+                    : compactCount(selected.followers)}
                 </b>
               </div>
               <div>

@@ -21,6 +21,7 @@ export type ImportedProfile = {
   followingCount: number | null;
   contentCount: number | null;
   recentContent: RecentContent[];
+  engagementSampleCount?: number;
   engagementRate: number | null;
   lastRefreshedAt: string;
   dataSource: string;

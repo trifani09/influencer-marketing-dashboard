@@ -4,8 +4,50 @@ import {
   buildAuthorizationUrl,
   fetchAuthorizedProfile,
   getProviderStatus,
+  normalizeProfile,
   ProviderError,
 } from "./providers.js";
+
+test("calculates engagement from only posts with complete likes and comments", () => {
+  const profile = normalizeProfile(
+    {
+      username: "samplecreator",
+      followerCount: 1000,
+      recentContent: [
+        { likes: 20, comments: 5 },
+        { likes: null, comments: 2 },
+        { likes: 10, comments: 5 },
+      ],
+    },
+    {
+      platform: "Instagram",
+      requested: { username: "samplecreator" },
+      provider: "fixture",
+    },
+  );
+
+  assert.equal(profile.engagementSampleCount, 2);
+  assert.equal(profile.engagementRate, 2);
+  assert.equal(profile.provenance.engagementRate, "calculated");
+});
+
+test("leaves engagement unavailable when no post has complete interaction metrics", () => {
+  const profile = normalizeProfile(
+    {
+      username: "samplecreator",
+      followerCount: 1000,
+      recentContent: [{ likes: 20, comments: null }],
+    },
+    {
+      platform: "Instagram",
+      requested: { username: "samplecreator" },
+      provider: "fixture",
+    },
+  );
+
+  assert.equal(profile.engagementSampleCount, 0);
+  assert.equal(profile.engagementRate, null);
+});
 
 test("maps a fixture TikTok OAuth/API response without exposing the fixture access token", async () => {
   const requested = {
@@ -194,6 +236,53 @@ test("uses Meta Business Discovery to retrieve an eligible public professional p
   );
 });
 
+test("uses a configured Meta Page ID to find the connected Instagram account", async () => {
+  const requested = {
+    platform: "Instagram",
+    username: "zhanglimei",
+    profileUrl: "https://www.instagram.com/zhanglimei/",
+  };
+  const requests = [];
+  const responses = [
+    { access_token: "fixture-meta-user-token" },
+    {
+      id: "page-fixture",
+      name: "Agency Page",
+      instagram_business_account: { id: "caller-ig-fixture" },
+    },
+    { business_discovery: { username: "zhanglimei" } },
+  ];
+  const fetchImpl = async (url, options) => {
+    requests.push({ url: new URL(String(url)), options });
+    return new Response(JSON.stringify(responses.shift()), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const profile = await fetchAuthorizedProfile(
+    "Instagram",
+    requested,
+    "fixture-meta-code",
+    {
+      env: {
+        INSTAGRAM_API_MODE: "business-discovery",
+        META_APP_ID: "fixture-app",
+        META_APP_SECRET: "fixture-secret",
+        META_REDIRECT_URI: "https://app.test/api/oauth/instagram/callback",
+        META_GRAPH_API_VERSION: "v25.0",
+        META_PAGE_ID: "page-fixture",
+      },
+      fetchImpl,
+    },
+  );
+  assert.equal(requests[1].url.pathname, "/v25.0/page-fixture");
+  assert.equal(
+    requests[1].url.searchParams.get("fields"),
+    "id,name,instagram_business_account",
+  );
+  assert.equal(profile.username, "zhanglimei");
+});
+
 test("Business Discovery setup uses Facebook Login and needs a linked professional account configuration", () => {
   const env = {
     INSTAGRAM_API_MODE: "business-discovery",
@@ -213,5 +302,7 @@ test("Business Discovery setup uses Facebook Login and needs a linked profession
   );
   assert.equal(authorize.hostname, "www.facebook.com");
   assert.match(authorize.searchParams.get("scope"), /instagram_basic/);
+  assert.match(authorize.searchParams.get("scope"), /instagram_manage_insights/);
   assert.match(authorize.searchParams.get("scope"), /pages_show_list/);
+  assert.match(authorize.searchParams.get("scope"), /ads_read/);
 });

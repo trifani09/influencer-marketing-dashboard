@@ -58,18 +58,14 @@ export function normalizeProfile(
       }))
     : [];
   const followerCount = nullableNumber(raw.followerCount);
-  const interactionTotals = recentContent.reduce(
-    (sum, item) =>
-      item.likes !== null && item.comments !== null
-        ? sum + item.likes + item.comments
-        : sum,
+  const engagementSample = recentContent.filter(
+    (item) => item.likes !== null && item.comments !== null,
+  );
+  const interactionTotals = engagementSample.reduce(
+    (sum, item) => sum + item.likes + item.comments,
     0,
   );
-  const completeEngagementSample =
-    recentContent.length > 0 &&
-    recentContent.every(
-      (item) => item.likes !== null && item.comments !== null,
-    );
+  const engagementSampleCount = engagementSample.length;
   return {
     platform,
     username,
@@ -81,11 +77,12 @@ export function normalizeProfile(
     followingCount: nullableNumber(raw.followingCount),
     contentCount: nullableNumber(raw.contentCount),
     recentContent,
+    engagementSampleCount,
     engagementRate:
-      completeEngagementSample && followerCount > 0
+      engagementSampleCount > 0 && followerCount > 0
         ? Number(
             (
-              (interactionTotals / recentContent.length / followerCount) *
+              (interactionTotals / engagementSampleCount / followerCount) *
               100
             ).toFixed(2),
           )
@@ -104,7 +101,8 @@ export function normalizeProfile(
       followingCount: raw.followingCount != null ? "provider" : null,
       contentCount: raw.contentCount != null ? "provider" : null,
       recentContent: recentContent.length ? "provider" : null,
-      engagementRate: completeEngagementSample ? "calculated" : null,
+      engagementRate:
+        engagementSampleCount > 0 && followerCount > 0 ? "calculated" : null,
     },
   };
 }
@@ -472,18 +470,22 @@ export async function fetchAuthorizedProfile(
           "Meta did not return an access token.",
           403,
         );
-      const pagesUrl = new URL(`${metaBase}/me/accounts`);
-      pagesUrl.searchParams.set(
-        "fields",
-        "id,name,instagram_business_account{id,username}",
+      const pageUrl = new URL(
+        env.META_PAGE_ID
+          ? `${metaBase}/${encodeURIComponent(env.META_PAGE_ID)}`
+          : `${metaBase}/me/accounts`,
       );
-      const pages = await fetchJson(
+      pageUrl.searchParams.set("fields", "id,name,instagram_business_account");
+      const pageResponse = await fetchJson(
         fetchImpl,
-        pagesUrl,
+        pageUrl,
         { headers: { authorization: `Bearer ${userToken.access_token}` } },
         "Meta connected pages lookup",
       );
-      const linkedPage = (pages.data || []).find(
+      const pages = Array.isArray(pageResponse.data)
+        ? pageResponse.data
+        : [pageResponse];
+      const linkedPage = pages.find(
         (page) => page.instagram_business_account?.id,
       );
       if (!linkedPage)
@@ -687,7 +689,8 @@ export function buildAuthorizationUrl(
       client_id: env.META_APP_ID,
       redirect_uri: env.META_REDIRECT_URI,
       response_type: "code",
-      scope: "instagram_basic,pages_show_list,pages_read_engagement",
+      scope:
+        "instagram_basic,instagram_manage_insights,pages_show_list,pages_read_engagement,ads_read",
       state,
     }).toString();
     return url.toString();
