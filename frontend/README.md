@@ -30,6 +30,8 @@ Existing browser-local influencer and campaign records are migrated the first ti
 
 To replace those sample campaigns with the profile-based draft for `@zhanglimei`, first ensure that creator is present in `shared_creator_records` (open the updated app in the browser where the saved profile exists and sign in), then run [`20261127_zhanglimei_example_campaign.sql`](../supabase/migrations/20261127_zhanglimei_example_campaign.sql) in SQL Editor. It removes the four known sample campaign rows, cleans their IDs from creator assignments, creates one Beauty & Lifestyle draft with brand and budget left undecided, and assigns the draft to that Instagram creator. New campaign assignments are saved on shared creator records, so creator counts and details sync across signed-in devices after reload.
 
+Edit a campaign from its **⋯** menu on the Campaigns card or open **View campaign** and select **Edit campaign**. Campaign edits update the shared Supabase record; leave the budget blank while it is undecided.
+
 The Influencers directory has columns for total and average views across the latest seven videos with available view counts, rate card in IDR, CPM, CPM indicator, and a contract recommendation. Use the row's three-dot action to open creator details, then **Edit rate card**. CPM is `rate card / average views × 1,000`; the recommendation is Yes for “Sangat Bagus” and “Bagus,” No for the other CPM bands, and unavailable when the rate or views are missing. Instagram Login does not provide media view counts in this implementation, so its CPM may remain unavailable.
 
 ## Profile import behavior

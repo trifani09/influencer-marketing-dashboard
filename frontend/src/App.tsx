@@ -359,6 +359,9 @@ function App() {
     [modal, setModal] = useState(""),
     [selected, setSelected] = useState<Influencer | null>(null),
     [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null),
+    [editingCampaignFor, setEditingCampaignFor] = useState<Campaign | null>(
+      null,
+    ),
     [campaignAssignmentFor, setCampaignAssignmentFor] =
       useState<Influencer | null>(null),
     [campaignChoice, setCampaignChoice] = useState(""),
@@ -578,6 +581,47 @@ function App() {
       ...current.filter((item) => item.id !== saved.id),
     ]);
     return saved;
+  }
+  function openCampaignEditor(campaign: Campaign) {
+    setSelectedCampaign(null);
+    setEditingCampaignFor(campaign);
+  }
+  async function saveCampaignEdits(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingCampaignFor) return;
+    const form = new FormData(event.currentTarget);
+    const budgetInput = String(form.get("budget") || "").trim();
+    const budget = budgetInput ? Number(budgetInput) : null;
+    const spent = Number(form.get("spent"));
+    if (
+      (budget !== null && (!Number.isFinite(budget) || budget < 0)) ||
+      !Number.isFinite(spent) ||
+      spent < 0
+    ) {
+      toast("Enter valid non-negative budget and spent amounts.");
+      return;
+    }
+    const updatedCampaign: Campaign = {
+      ...editingCampaignFor,
+      name: String(form.get("name")).trim(),
+      brand: String(form.get("brand")).trim(),
+      goal: String(form.get("goal")),
+      budget,
+      spent,
+      start: String(form.get("start") || "").trim(),
+      end: String(form.get("end") || "").trim(),
+      status: String(form.get("status")),
+    };
+    setSavingCampaign(true);
+    try {
+      await persistCampaign(updatedCampaign);
+      setEditingCampaignFor(null);
+      toast("Campaign updated in the shared workspace");
+    } catch (error) {
+      toast(`Could not update campaign: ${errorMessage(error)}`);
+    } finally {
+      setSavingCampaign(false);
+    }
   }
   function creatorsForCampaign(campaign: Campaign) {
     return people.filter((person) => creatorIsInCampaign(person, campaign.id));
@@ -1273,7 +1317,8 @@ function App() {
                           </span>
                           <button
                             className="row-more icon-button"
-                            onClick={() => toast(`${c.name} · ${c.status}`)}
+                            aria-label={`Edit ${c.name}`}
+                            onClick={() => openCampaignEditor(c)}
                           >
                             <Ellipsis size={17} />
                           </button>
@@ -1624,7 +1669,8 @@ function App() {
                         </span>
                         <button
                           className="icon-button"
-                          onClick={() => toast(`${c.name} · ${c.goal}`)}
+                          aria-label={`Edit ${c.name}`}
+                          onClick={() => openCampaignEditor(c)}
                         >
                           <Ellipsis size={17} />
                         </button>
@@ -2555,6 +2601,141 @@ function App() {
           </section>
         </div>
       )}
+      {editingCampaignFor && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !savingCampaign)
+              setEditingCampaignFor(null);
+          }}
+        >
+          <section
+            className="modal campaign-edit-modal"
+            aria-labelledby="campaign-edit-title"
+          >
+            <div className="modal-head">
+              <div>
+                <div className="eyebrow">SHARED CAMPAIGN</div>
+                <h2 id="campaign-edit-title">Edit campaign</h2>
+              </div>
+              <button
+                className="icon-button"
+                aria-label="Close campaign editor"
+                disabled={savingCampaign}
+                onClick={() => setEditingCampaignFor(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form key={editingCampaignFor.id} onSubmit={saveCampaignEdits}>
+              <div className="form-grid">
+                <label>
+                  Campaign name
+                  <input
+                    required
+                    name="name"
+                    defaultValue={editingCampaignFor.name}
+                    disabled={savingCampaign}
+                  />
+                </label>
+                <label>
+                  Brand or client
+                  <input
+                    required
+                    name="brand"
+                    defaultValue={editingCampaignFor.brand}
+                    disabled={savingCampaign}
+                  />
+                </label>
+                <label>
+                  Objective
+                  <select
+                    name="goal"
+                    defaultValue={editingCampaignFor.goal}
+                    disabled={savingCampaign}
+                  >
+                    <option>Brand awareness</option>
+                    <option>Product launch</option>
+                    <option>Engagement</option>
+                    <option>Conversions</option>
+                    <option>Content creation</option>
+                  </select>
+                </label>
+                <label>
+                  Campaign budget (USD)
+                  <input
+                    name="budget"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="Leave blank if undecided"
+                    defaultValue={editingCampaignFor.budget ?? ""}
+                    disabled={savingCampaign}
+                  />
+                </label>
+                <label>
+                  Amount spent (USD)
+                  <input
+                    name="spent"
+                    type="number"
+                    min="0"
+                    step="1"
+                    defaultValue={editingCampaignFor.spent}
+                    disabled={savingCampaign}
+                  />
+                </label>
+                <label>
+                  Status
+                  <select
+                    name="status"
+                    defaultValue={editingCampaignFor.status}
+                    disabled={savingCampaign}
+                  >
+                    <option>Draft</option>
+                    <option>Planned</option>
+                    <option>Active</option>
+                    <option>Completed</option>
+                  </select>
+                </label>
+                <label>
+                  Start
+                  <input
+                    name="start"
+                    defaultValue={editingCampaignFor.start}
+                    placeholder="e.g. Dec 01"
+                    disabled={savingCampaign}
+                  />
+                </label>
+                <label>
+                  End
+                  <input
+                    name="end"
+                    defaultValue={editingCampaignFor.end}
+                    placeholder="e.g. Dec 15"
+                    disabled={savingCampaign}
+                  />
+                </label>
+              </div>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="button button-outline"
+                  disabled={savingCampaign}
+                  onClick={() => setEditingCampaignFor(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="button button-dark"
+                  disabled={savingCampaign}
+                >
+                  {savingCampaign ? "Saving..." : "Save changes"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
       {selectedCampaign && (
         <div
           className="modal-backdrop"
@@ -2629,6 +2810,20 @@ function App() {
                 profile and choose <b>Add to campaign</b>.
               </p>
             )}
+            <div className="modal-actions">
+              <button
+                className="button button-outline"
+                onClick={() => openCampaignEditor(selectedCampaign)}
+              >
+                Edit campaign
+              </button>
+              <button
+                className="button button-dark"
+                onClick={() => setSelectedCampaign(null)}
+              >
+                Done
+              </button>
+            </div>
           </section>
         </div>
       )}
