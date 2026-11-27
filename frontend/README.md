@@ -1,6 +1,6 @@
 # Influencer Marketing Dashboard
 
-React/Vite frontend in this folder and a separate Node.js profile API in [`../backend/`](../backend/). The API uses Node's built-in HTTP server and has no extra package dependencies. Provider credentials stay on the backend.
+React/Vite frontend in this folder and a Node.js profile API in [`../backend/`](../backend/). The API has no extra runtime package dependencies. Provider credentials stay on the backend. The API can run locally as an HTTP server or deploy as Vercel Functions from the repository root.
 
 ## Run locally
 
@@ -12,6 +12,10 @@ React/Vite frontend in this folder and a separate Node.js profile API in [`../ba
 
 Vite proxies `/api` requests to `localhost:3001` for local development. See [`../backend/README.md`](../backend/README.md) for separate deployment configuration. The influencer database still uses the project's existing `localStorage` storage and stays in that browser. OAuth tokens are exchanged and used on the server, then discarded; this implementation does not persist provider tokens. Refreshing an official-API profile therefore asks the account owner to authorize again.
 
+## Public legal pages
+
+The bilingual Privacy Policy and Terms of Service are available as static pages at `/privacy.html` and `/terms.html`. They are linked from the sign-in page and included in the Vite production output. Review the content against the actual deployment and applicable requirements before submitting the app for third-party review.
+
 ## Login setup
 
 The dashboard uses Supabase Auth email/password sign-in. Create a Supabase project and enable email authentication. Add the project URL and publishable/anon key to `frontend/.env` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; add the same values to `backend/.env` as `SUPABASE_URL` and `SUPABASE_ANON_KEY`. These are public project values, not service-role secrets. Never put a service-role key in the frontend. Add `http://localhost:5173` to Supabase Auth's allowed redirect URLs for local signup confirmation. New users may need to confirm their email before signing in.
@@ -22,7 +26,7 @@ The backend checks the Supabase access token for profile-import requests. Influe
 
 - The **Add influencer** header action opens the TikTok/Instagram URL importer. Platform detection and strict URL validation happen in the browser for feedback and again on the server for enforcement.
 - `POST /api/profiles/fetch` returns a real profile only when a configured provider can return it. Missing credentials return `SETUP_REQUIRED`; official APIs return an authorization link when the account owner has not yet consented.
-- OAuth state is random, short-lived, one-use, and kept server-side. Provider tokens and secrets stay in the Node process. OAuth identity must match the profile URL before the preview is accepted.
+- Local OAuth state is random, short-lived, and one-use in server memory. Vercel Functions use short-lived HMAC-signed state so the callback can be handled by another function instance. Provider tokens and secrets stay server-side. OAuth identity must match the profile URL before the preview is accepted.
 - Import saves the provider response and its source/provenance beside the existing influencer record. Duplicate imports match normalized platform/profile URL or provider creator ID. Existing notes, contact, rate card, niche, country, campaign IDs, and status are preserved on refresh.
 - Fields that the provider does not return stay `null` in `externalProfile`; the UI displays them as unavailable. Engagement is calculated only when a complete recent-content sample and follower count exist.
 - Profile data older than seven days is marked stale. Use **Refresh Profile Data** in the saved profile. Provider errors leave the last successful saved snapshot intact and offer retry/reauthorization.

@@ -181,6 +181,10 @@ function LoginScreen({ client }: { client: SupabaseClient | null }) {
               {mode === "login" ? "Daftar" : "Masuk"}
             </button>
           </p>
+          <nav className="auth-legal-links" aria-label="Legal">
+            <a href="/terms.html">Terms of Service</a>
+            <a href="/privacy.html">Privacy Policy</a>
+          </nav>
         </div>
       </section>
     </main>
