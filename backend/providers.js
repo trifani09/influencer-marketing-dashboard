@@ -323,7 +323,8 @@ async function fetchJson(fetchImpl, url, options, label) {
       `${label} rate limit reached. Retry later.`,
       429,
     );
-  if (!response.ok || payload.error) {
+  const hasApiError = payload.error && payload.error.code !== "ok";
+  if (!response.ok || hasApiError) {
     const auth =
       response.status === 401 ||
       response.status === 403 ||

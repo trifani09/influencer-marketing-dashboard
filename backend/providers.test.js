@@ -74,6 +74,7 @@ test("maps a fixture TikTok OAuth/API response without exposing the fixture acce
           video_count: 9,
         },
       },
+      error: { code: "ok", message: "", log_id: "fixture-log-id" },
     },
   ];
   const fetchImpl = async (url, options) => {
