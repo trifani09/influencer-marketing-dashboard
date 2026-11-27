@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowDownUp,
@@ -43,7 +43,7 @@ import {
 import ProfileImport from "./ProfileImport";
 import type { ImportedProfile } from "./profileTypes";
 import { compactCount } from "./formatters";
-import { useAuth } from "./Auth";
+import { supabaseClient, useAuth } from "./Auth";
 
 type Influencer = {
   id: number;
@@ -64,6 +64,16 @@ type Influencer = {
   notes?: string;
   campaignIds?: number[];
 };
+type CreatorViewMetrics = {
+  totalViews: number | null;
+  averageViews: number | null;
+};
+type CpmIndicator =
+  | "Sangat Bagus"
+  | "Bagus"
+  | "Perlu di pertimbangkan"
+  | "Buruk"
+  | "Sangat Buruk";
 type Campaign = {
   id: number;
   name: string;
@@ -162,24 +172,133 @@ const nav = [
   { label: "Calculator", page: "Calculator", icon: Gauge },
 ];
 const money = (n: number) => "$" + n.toLocaleString("en-US");
+const rateCardMoney = (n: number) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(n);
+const normalizedHandle = (handle: string) =>
+  handle.trim().replace(/^@/, "").toLowerCase();
+function isInfluencerRecord(value: unknown): value is Omit<Influencer, "id"> {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.name === "string" &&
+    typeof record.handle === "string" &&
+    typeof record.platform === "string" &&
+    typeof record.price === "number"
+  );
+}
+function isLegacyInfluencer(value: unknown): value is Influencer {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return Number.isSafeInteger(record.id) && isInfluencerRecord(record);
+}
+function fromCreatorRecordRow(value: unknown): Influencer {
+  if (typeof value !== "object" || value === null)
+    throw new Error("The shared creator database returned an invalid row.");
+  const row = value as Record<string, unknown>;
+  const id = Number(row.id);
+  if (!Number.isSafeInteger(id) || id < 1 || !isInfluencerRecord(row.record))
+    throw new Error(
+      "The shared creator database returned invalid creator data.",
+    );
+  return { ...row.record, id };
+}
+function errorMessage(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  )
+    return error.message;
+  return "An unexpected shared database error occurred.";
+}
+function toCreatorRecordPayload(person: Influencer, id?: number) {
+  const { id: _localId, ...record } = person;
+  return {
+    ...(id === undefined ? {} : { id }),
+    platform: person.platform,
+    handle_key: normalizedHandle(person.handle),
+    record,
+    updated_at: new Date().toISOString(),
+  };
+}
+function creatorViewMetrics(person: Influencer): CreatorViewMetrics {
+  const recentViews = (person.externalProfile?.recentContent || [])
+    .filter(
+      (item) =>
+        item.mediaType?.toUpperCase() === "VIDEO" && item.views !== null,
+    )
+    .sort((left, right) => {
+      const leftTime = Date.parse(left.publishedAt || "");
+      const rightTime = Date.parse(right.publishedAt || "");
+      return (
+        (Number.isFinite(rightTime) ? rightTime : 0) -
+        (Number.isFinite(leftTime) ? leftTime : 0)
+      );
+    })
+    .slice(0, 7)
+    .flatMap((item) => (item.views === null ? [] : [item.views]));
+  if (!recentViews.length) return { totalViews: null, averageViews: null };
+  const totalViews = recentViews.reduce((sum, views) => sum + views, 0);
+  return { totalViews, averageViews: totalViews / recentViews.length };
+}
+function creatorCpm(person: Influencer) {
+  const { averageViews } = creatorViewMetrics(person);
+  return person.price > 0 && averageViews && averageViews > 0
+    ? (person.price / averageViews) * 1000
+    : null;
+}
+function cpmIndicator(cpm: number | null): CpmIndicator | null {
+  if (cpm === null) return null;
+  if (cpm < 10_000) return "Sangat Bagus";
+  if (cpm < 20_000) return "Bagus";
+  if (cpm < 30_000) return "Perlu di pertimbangkan";
+  if (cpm < 50_000) return "Buruk";
+  return "Sangat Buruk";
+}
+function contractDecision(indicator: CpmIndicator | null) {
+  return indicator === null
+    ? "—"
+    : indicator === "Sangat Bagus" || indicator === "Bagus"
+      ? "Yes"
+      : "No";
+}
+function contractDecisionTone(indicator: CpmIndicator | null) {
+  return indicator === null
+    ? "empty"
+    : indicator === "Sangat Bagus" || indicator === "Bagus"
+      ? "yes"
+      : "no";
+}
+function cpmIndicatorTone(indicator: CpmIndicator | null) {
+  switch (indicator) {
+    case "Sangat Bagus":
+      return "very-good";
+    case "Bagus":
+      return "good";
+    case "Perlu di pertimbangkan":
+      return "consider";
+    case "Buruk":
+      return "poor";
+    case "Sangat Buruk":
+      return "very-poor";
+    default:
+      return "empty";
+  }
+}
 const followerMetric = (p: Influencer) =>
   p.externalProfile ? p.externalProfile.followerCount : p.followers;
 const engagementMetric = (p: Influencer) =>
   p.externalProfile ? p.externalProfile.engagementRate : p.engagement;
-const viewsMetric = (p: Influencer) =>
-  p.externalProfile
-    ? p.externalProfile.recentContent.some((item) => item.views !== null)
-      ? Math.round(
-          p.externalProfile.recentContent.reduce(
-            (sum, item) => sum + (item.views || 0),
-            0,
-          ) /
-            p.externalProfile.recentContent.filter(
-              (item) => item.views !== null,
-            ).length,
-        )
-      : null
-    : p.views;
+const viewsMetric = (p: Influencer) => {
+  const { averageViews } = creatorViewMetrics(p);
+  return averageViews === null ? null : Math.round(averageViews);
+};
 const displayMetric = (
   value: number | null,
   formatter: (n: number) => string,
@@ -212,18 +331,9 @@ function App() {
   const { user, signOut } = useAuth();
   const peopleStorageKey = `creatorly-people:${user.id}`;
   const campaignsStorageKey = `creatorly-campaigns:${user.id}`;
-  const [people, setPeople] = useState<Influencer[]>(() => {
-    const stored: Influencer[] =
-      JSON.parse(localStorage.getItem(peopleStorageKey) || "[]") || [];
-    const actualPeople = stored.filter(
-      (person) =>
-        person.externalProfile ||
-        !starterHandles.has(person.handle.toLowerCase()),
-    );
-    if (actualPeople.length !== stored.length)
-      localStorage.setItem(peopleStorageKey, JSON.stringify(actualPeople));
-    return actualPeople;
-  });
+  const [people, setPeople] = useState<Influencer[]>([]);
+  const [peopleLoading, setPeopleLoading] = useState(true);
+  const [peopleError, setPeopleError] = useState("");
   const [campaigns, setCampaigns] = useState<Campaign[]>(
     () =>
       JSON.parse(localStorage.getItem(campaignsStorageKey) || "null") ||
@@ -237,9 +347,16 @@ function App() {
     [mobileOpen, setMobileOpen] = useState(false),
     [accountMenuOpen, setAccountMenuOpen] = useState(false),
     [accountProfileOpen, setAccountProfileOpen] = useState(false),
+    [editingRateCardFor, setEditingRateCardFor] = useState<Influencer | null>(
+      null,
+    ),
+    [rateCardInput, setRateCardInput] = useState(""),
+    [savingCreator, setSavingCreator] = useState(false),
     [notice, setNotice] = useState(""),
     [analysisQuery, setAnalysisQuery] = useState(""),
-    [analysisProfile, setAnalysisProfile] = useState<ImportedProfile | null>(null),
+    [analysisProfile, setAnalysisProfile] = useState<ImportedProfile | null>(
+      null,
+    ),
     [analyzeOnly, setAnalyzeOnly] = useState(false),
     [refreshTarget, setRefreshTarget] = useState<number | null>(null),
     [refreshUrl, setRefreshUrl] = useState("");
@@ -251,6 +368,64 @@ function App() {
     views: "0",
     includeShares: false,
   });
+  useEffect(() => {
+    let active = true;
+    async function loadSharedCreators() {
+      setPeopleLoading(true);
+      setPeopleError("");
+      try {
+        if (!supabaseClient)
+          throw new Error(
+            "Supabase is not configured for shared creator data.",
+          );
+        const migrationKey = `creatorly-people-migrated:${user.id}`;
+        if (localStorage.getItem(migrationKey) !== "true") {
+          const legacyValue = localStorage.getItem(peopleStorageKey);
+          if (legacyValue) {
+            const parsed: unknown = JSON.parse(legacyValue);
+            if (!Array.isArray(parsed) || !parsed.every(isLegacyInfluencer))
+              throw new Error(
+                "Some locally saved creator records could not be migrated. Keep this browser data and contact support.",
+              );
+            const legacyPeople = (parsed as Influencer[]).filter(
+              (person) =>
+                person.externalProfile ||
+                !starterHandles.has(person.handle.toLowerCase()),
+            );
+            if (legacyPeople.length) {
+              const { error } = await supabaseClient
+                .from("shared_creator_records")
+                .upsert(
+                  legacyPeople.map((person) => toCreatorRecordPayload(person)),
+                  {
+                    onConflict: "platform,handle_key",
+                    ignoreDuplicates: true,
+                  },
+                );
+              if (error) throw error;
+            }
+          }
+          localStorage.setItem(migrationKey, "true");
+          localStorage.removeItem(peopleStorageKey);
+        }
+        const { data, error } = await supabaseClient
+          .from("shared_creator_records")
+          .select("id, record")
+          .order("updated_at", { ascending: false });
+        if (error) throw error;
+        const loaded = (data || []).map(fromCreatorRecordRow);
+        if (active) setPeople(loaded);
+      } catch (error) {
+        if (active) setPeopleError(errorMessage(error));
+      } finally {
+        if (active) setPeopleLoading(false);
+      }
+    }
+    void loadSharedCreators();
+    return () => {
+      active = false;
+    };
+  }, [peopleStorageKey, user.id]);
   const filtered = useMemo(
     () =>
       people.filter(
@@ -269,9 +444,33 @@ function App() {
     avgEng = engagements.reduce((s, n) => s + n, 0) / (engagements.length || 1),
     budget = campaigns.reduce((s, c) => s + c.budget, 0),
     views = people.reduce((s, p) => s + (viewsMetric(p) || 0), 0);
-  function persistPeople(next: Influencer[]) {
-    setPeople(next);
-    localStorage.setItem(peopleStorageKey, JSON.stringify(next));
+  async function persistCreator(person: Influencer, existingId?: number) {
+    if (!supabaseClient)
+      throw new Error("Supabase is not configured for shared creator data.");
+    const { data, error } = await supabaseClient
+      .from("shared_creator_records")
+      .upsert(toCreatorRecordPayload(person, existingId), {
+        onConflict: existingId === undefined ? "platform,handle_key" : "id",
+      })
+      .select("id, record")
+      .single();
+    if (error) throw error;
+    if (!data) throw new Error("Supabase did not return the saved creator.");
+    const saved = fromCreatorRecordRow(data);
+    setPeople((current) => {
+      const key = normalizedHandle(saved.handle);
+      const matchingIndex = current.findIndex(
+        (item) =>
+          item.id === (existingId ?? saved.id) ||
+          (item.platform === saved.platform &&
+            normalizedHandle(item.handle) === key),
+      );
+      if (matchingIndex < 0) return [saved, ...current];
+      return current.map((item, index) =>
+        index === matchingIndex ? saved : item,
+      );
+    });
+    return saved;
   }
   function persistCampaigns(next: Campaign[]) {
     setCampaigns(next);
@@ -305,29 +504,44 @@ function App() {
         "Niche",
         "Country",
         "Followers",
-        "Average views",
+        "Total views (last 7 videos)",
+        "Average views per video (last 7)",
         "Engagement rate",
-        "Rate card",
+        "Rate card (IDR)",
+        "CPM (IDR)",
+        "Mean CPM indicator",
+        "Contract recommendation",
         "Email",
         "Data source",
         "Last updated",
       ],
-      ...people.map((p) => [
-        p.name,
-        p.handle,
-        p.platform,
-        p.externalProfile?.profileUrl || "",
-        p.niche,
-        p.country,
-        p.externalProfile?.followerCount ??
-          (p.externalProfile ? "" : p.followers),
-        viewsMetric(p) ?? "",
-        engagementMetric(p) ?? "",
-        p.price || "",
-        p.email,
-        p.externalProfile?.dataSource || "manual/sample",
-        p.externalProfile?.lastRefreshedAt || "",
-      ]),
+      ...people.map((p) => {
+        const viewMetrics = creatorViewMetrics(p);
+        const cpm = creatorCpm(p);
+        const indicator = cpmIndicator(cpm);
+        return [
+          p.name,
+          p.handle,
+          p.platform,
+          p.externalProfile?.profileUrl || "",
+          p.niche,
+          p.country,
+          p.externalProfile?.followerCount ??
+            (p.externalProfile ? "" : p.followers),
+          viewMetrics.totalViews ?? "",
+          viewMetrics.averageViews === null
+            ? ""
+            : Math.round(viewMetrics.averageViews),
+          engagementMetric(p) ?? "",
+          p.price || "",
+          cpm === null ? "" : Math.round(cpm),
+          indicator || "",
+          indicator ? contractDecision(indicator) : "",
+          p.email,
+          p.externalProfile?.dataSource || "manual/sample",
+          p.externalProfile?.lastRefreshedAt || "",
+        ];
+      }),
     ];
     const csv = rows.map((r) => r.join(",")).join("\n");
     const a = document.createElement("a");
@@ -337,7 +551,7 @@ function App() {
     URL.revokeObjectURL(a.href);
     toast("Influencer CSV exported");
   }
-  function addPerson(e: React.FormEvent<HTMLFormElement>) {
+  async function addPerson(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const name = String(f.get("name"));
@@ -362,23 +576,29 @@ function App() {
         .toUpperCase(),
       status: "Review",
     };
-    persistPeople([p, ...people]);
-    setModal("");
-    toast("Influencer added to your database");
+    try {
+      await persistCreator(p);
+      setModal("");
+      toast("Influencer added to the shared database");
+    } catch (error) {
+      toast(`Could not save influencer: ${errorMessage(error)}`);
+    }
   }
-  function saveImportedProfile(profile: ImportedProfile) {
+  async function saveImportedProfile(profile: ImportedProfile) {
     const normalize = (value: string) =>
       value.trim().replace(/\/$/, "").toLowerCase();
     const duplicate = people.find(
       (p) =>
         p.id === refreshTarget ||
-        (p.externalProfile?.platform === profile.platform &&
-          ((p.externalProfile.providerCreatorId &&
-            profile.providerCreatorId &&
-            p.externalProfile.providerCreatorId ===
-              profile.providerCreatorId) ||
-            normalize(p.externalProfile.profileUrl) ===
-              normalize(profile.profileUrl))),
+        (p.platform === profile.platform &&
+          (normalizedHandle(p.handle) === normalizedHandle(profile.username) ||
+            (p.externalProfile?.providerCreatorId &&
+              profile.providerCreatorId &&
+              p.externalProfile.providerCreatorId ===
+                profile.providerCreatorId) ||
+            (p.externalProfile?.profileUrl &&
+              normalize(p.externalProfile.profileUrl) ===
+                normalize(profile.profileUrl)))),
     );
     const old = duplicate;
     const availableViews = profile.recentContent
@@ -414,11 +634,12 @@ function App() {
       notes: old?.notes,
       campaignIds: old?.campaignIds,
     };
-    persistPeople(
-      old
-        ? people.map((p) => (p.id === old.id ? merged : p))
-        : [merged, ...people],
-    );
+    try {
+      await persistCreator(merged, old?.id);
+    } catch (error) {
+      toast(`Could not save profile: ${errorMessage(error)}`);
+      return;
+    }
     setModal("");
     setRefreshTarget(null);
     setRefreshUrl("");
@@ -427,8 +648,36 @@ function App() {
     toast(
       old
         ? "Authorized profile data refreshed"
-        : "Profile saved to influencer database",
+        : "Profile saved to the shared database",
     );
+  }
+  function openRateCardEditor(person: Influencer) {
+    setEditingRateCardFor(person);
+    setRateCardInput(person.price > 0 ? String(person.price) : "");
+    setSelected(null);
+  }
+  async function saveRateCard(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingRateCardFor) return;
+    const price = rateCardInput.trim() ? Number(rateCardInput) : 0;
+    if (!Number.isFinite(price) || price < 0) {
+      toast("Enter a valid rate card amount in Rupiah.");
+      return;
+    }
+    setSavingCreator(true);
+    try {
+      const saved = await persistCreator(
+        { ...editingRateCardFor, price },
+        editingRateCardFor.id,
+      );
+      setEditingRateCardFor(null);
+      setSelected(saved);
+      toast("Rate card saved to the shared database");
+    } catch (error) {
+      toast(`Could not save rate card: ${errorMessage(error)}`);
+    } finally {
+      setSavingCreator(false);
+    }
   }
   function addCampaign(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -537,8 +786,8 @@ function App() {
             <Menu size={20} />
           </button>
           <h1 className="topbar-title">
-            {nav.find(({ page: destination }) => destination === page)
-              ?.label ?? (page === "Settings" ? "Settings" : "Add influencer")}
+            {nav.find(({ page: destination }) => destination === page)?.label ??
+              (page === "Settings" ? "Settings" : "Add influencer")}
           </h1>
           <div className="top-actions">
             <div
@@ -575,10 +824,7 @@ function App() {
                   >
                     <UserRound size={16} /> My Profile
                   </button>
-                  <button
-                    role="menuitem"
-                    onClick={() => void signOut()}
-                  >
+                  <button role="menuitem" onClick={() => void signOut()}>
                     <LogOut size={16} /> Sign Out
                   </button>
                 </div>
@@ -985,96 +1231,136 @@ function App() {
                         <th>
                           FOLLOWERS <ArrowDown size={12} />
                         </th>
-                        <th>AVG. VIEWS</th>
+                        <th>TOTAL VIEWS (7)</th>
+                        <th>AVG. VIEWS / VIDEO</th>
                         <th>ENGAGEMENT</th>
-                        <th>RATE CARD</th>
+                        <th>RATE CARD (IDR)</th>
+                        <th>CPM</th>
+                        <th>MEAN CPM INDICATOR</th>
+                        <th>CONTRACT</th>
                         <th>STATUS</th>
                         <th></th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filtered.map((p) => (
-                        <tr key={p.id}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              aria-label={`Select ${p.name}`}
-                            />
-                          </td>
-                          <td>
-                            <button
-                              className="creator-cell"
-                              onClick={() => setSelected(p)}
-                            >
-                              <Avatar p={p} size={36} />
-                              <span>
-                                <b>{p.name}</b>
-                                <small>{p.handle}</small>
+                      {filtered.map((p) => {
+                        const viewMetrics = creatorViewMetrics(p);
+                        const cpm = creatorCpm(p);
+                        const indicator = cpmIndicator(cpm);
+                        return (
+                          <tr key={p.id}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${p.name}`}
+                              />
+                            </td>
+                            <td>
+                              <button
+                                className="creator-cell"
+                                onClick={() => setSelected(p)}
+                              >
+                                <Avatar p={p} size={36} />
+                                <span>
+                                  <b>{p.name}</b>
+                                  <small>{p.handle}</small>
+                                </span>
+                              </button>
+                            </td>
+                            <td>
+                              <span className="platform-cell">
+                                {p.platform === "Instagram" ? (
+                                  <Instagram size={14} />
+                                ) : (
+                                  <Video size={14} />
+                                )}{" "}
+                                {p.platform}
                               </span>
-                            </button>
-                          </td>
-                          <td>
-                            <span className="platform-cell">
-                              {p.platform === "Instagram" ? (
-                                <Instagram size={14} />
+                            </td>
+                            <td>{p.niche}</td>
+                            <td>
+                              {displayMetric(followerMetric(p), compactCount)}
+                            </td>
+                            <td>
+                              {displayMetric(viewMetrics.totalViews, (value) =>
+                                value.toLocaleString("id-ID"),
+                              )}
+                            </td>
+                            <td>
+                              {displayMetric(viewsMetric(p), (value) =>
+                                value.toLocaleString("id-ID"),
+                              )}
+                            </td>
+                            <td>
+                              <span className="engagement-pill">
+                                {engagementMetric(p) === null
+                                  ? "—"
+                                  : `${engagementMetric(p)}%`}
+                              </span>
+                            </td>
+                            <td>
+                              {p.price > 0 ? rateCardMoney(p.price) : "—"}
+                            </td>
+                            <td>
+                              {displayMetric(cpm, (value) =>
+                                rateCardMoney(Math.round(value)),
+                              )}
+                            </td>
+                            <td>
+                              <span
+                                className={`cpm-indicator cpm-${cpmIndicatorTone(indicator)}`}
+                              >
+                                {indicator || "—"}
+                              </span>
+                            </td>
+                            <td>
+                              <span
+                                className={`contract-decision contract-${contractDecisionTone(indicator)}`}
+                              >
+                                {contractDecision(indicator)}
+                              </span>
+                            </td>
+                            <td>
+                              {p.externalProfile ? (
+                                <span
+                                  className="source-badge"
+                                  title={`Source: ${p.externalProfile.dataSource}`}
+                                >
+                                  {p.externalProfile.dataSource
+                                    .replace("-api", " API")
+                                    .replace("-", " ")}
+                                </span>
                               ) : (
-                                <Video size={14} />
-                              )}{" "}
-                              {p.platform}
-                            </span>
-                          </td>
-                          <td>{p.niche}</td>
-                          <td>
-                            {displayMetric(followerMetric(p), compactCount)}
-                          </td>
-                          <td>{displayMetric(viewsMetric(p), compactCount)}</td>
-                          <td>
-                            <span className="engagement-pill">
-                              {engagementMetric(p) === null
-                                ? "—"
-                                : `${engagementMetric(p)}%`}
-                            </span>
-                          </td>
-                          <td>
-                            {p.externalProfile && p.price === 0
-                              ? "—"
-                              : money(p.price)}
-                          </td>
-                          <td>
-                            {p.externalProfile ? (
-                              <span
-                                className="source-badge"
-                                title={`Source: ${p.externalProfile.dataSource}`}
+                                <span
+                                  className={`status status-${p.status.toLowerCase()}`}
+                                >
+                                  {p.status}
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <button
+                                className="icon-button"
+                                aria-label={`View and edit ${p.name}`}
+                                onClick={() => setSelected(p)}
                               >
-                                {p.externalProfile.dataSource
-                                  .replace("-api", " API")
-                                  .replace("-", " ")}
-                              </span>
-                            ) : (
-                              <span
-                                className={`status status-${p.status.toLowerCase()}`}
-                              >
-                                {p.status}
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            <button
-                              className="icon-button"
-                              onClick={() => setSelected(p)}
-                            >
-                              <Ellipsis size={17} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                                <Ellipsis size={17} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                   {filtered.length === 0 && (
                     <div className="empty-state">
-                      {people.length === 0
-                        ? "No influencers saved yet. Add an influencer or analyze a profile and save it here."
-                        : "No creators match your search. Try another name or platform."}
+                      {peopleLoading
+                        ? "Loading shared influencer records..."
+                        : peopleError
+                          ? `Could not load shared influencer records: ${peopleError}. Apply the shared creator database migration in Supabase, then refresh.`
+                          : people.length === 0
+                            ? "No influencers saved yet. Add an influencer or analyze a profile and save it here."
+                            : "No creators match your search. Try another name or platform."}
                     </div>
                   )}
                 </div>
@@ -1224,18 +1510,22 @@ function App() {
                       {analysisProfile.profilePictureUrl ? (
                         <img src={analysisProfile.profilePictureUrl} alt="" />
                       ) : (
-                        (analysisProfile.displayName || analysisProfile.username)
+                        (
+                          analysisProfile.displayName ||
+                          analysisProfile.username
+                        )
                           .slice(0, 1)
                           .toUpperCase()
                       )}
                     </div>
                     <div>
                       <b>
-                        {analysisProfile.displayName || analysisProfile.username}
+                        {analysisProfile.displayName ||
+                          analysisProfile.username}
                       </b>
                       <span>
-                        @{analysisProfile.username} · {analysisProfile.platform} ·{" "}
-                        {analysisProfile.dataSource}
+                        @{analysisProfile.username} · {analysisProfile.platform}{" "}
+                        · {analysisProfile.dataSource}
                       </span>
                     </div>
                     <button
@@ -1438,42 +1728,47 @@ function App() {
                 </label>
                 <label>
                   Default currency
-                  <select defaultValue="USD">
-                    <option>USD — US Dollar</option>
-                    <option>EUR — Euro</option>
-                    <option>GBP — British Pound</option>
+                  <select defaultValue="IDR">
+                    <option value="IDR">IDR — Indonesian Rupiah</option>
                   </select>
                 </label>
                 <label>
                   Data storage
                   <span className="settings-readout">
-                    Local browser storage{" "}
-                    <span className="status status-active">Connected</span>
+                    Shared Supabase database{" "}
+                    <span
+                      className={`status ${peopleError ? "status-review" : "status-active"}`}
+                    >
+                      {peopleLoading
+                        ? "Connecting"
+                        : peopleError
+                          ? "Setup required"
+                          : "Connected"}
+                    </span>
                   </span>
                 </label>
                 <div className="settings-foot">
                   <span>
-                    Your influencer and campaign data stays in this browser.
+                    Influencers are shared with signed-in users; campaigns stay
+                    in this browser.
                   </span>
                   <button
                     className="button button-outline"
                     onClick={() => {
-                      localStorage.removeItem(peopleStorageKey);
                       localStorage.removeItem(campaignsStorageKey);
                       location.reload();
                     }}
                   >
-                    Reset sample workspace
+                    Reset local campaigns
                   </button>
                 </div>
               </section>
               <div className="sample-note">
                 <span>
-                  <Sparkles size={13} /> Local-first workspace
+                  <Sparkles size={13} /> Shared creator workspace
                 </span>{" "}
-                This MVP stores changes in localStorage. Connect a backend or
-                Google Sheets integration when you’re ready to share data across
-                your team.
+                Influencer records are shared through Supabase. Campaign data
+                remains local to this browser.
               </div>
             </>
           )}
@@ -1565,13 +1860,13 @@ function App() {
                       />
                     </label>
                     <label>
-                      Rate card (USD)
+                      Rate card (IDR)
                       <input
                         required
                         name="price"
                         type="number"
                         min="0"
-                        placeholder="1200"
+                        placeholder="200000"
                       />
                     </label>
                     <label className="form-wide">
@@ -1647,7 +1942,10 @@ function App() {
             event.target === event.currentTarget && setAccountProfileOpen(false)
           }
         >
-          <section className="modal account-profile-modal" aria-labelledby="account-profile-title">
+          <section
+            className="modal account-profile-modal"
+            aria-labelledby="account-profile-title"
+          >
             <div className="modal-head">
               <div>
                 <div className="eyebrow">YOUR ACCOUNT</div>
@@ -1670,7 +1968,74 @@ function App() {
                 <span>{user.email}</span>
               </div>
             </div>
-            <p className="account-profile-note">Your account is managed securely with Supabase.</p>
+            <p className="account-profile-note">
+              Your account is managed securely with Supabase.
+            </p>
+          </section>
+        </div>
+      )}
+      {editingRateCardFor && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !savingCreator)
+              setEditingRateCardFor(null);
+          }}
+        >
+          <section
+            className="modal rate-card-modal"
+            aria-labelledby="rate-card-title"
+          >
+            <div className="modal-head">
+              <div>
+                <div className="eyebrow">CREATOR PRICING</div>
+                <h2 id="rate-card-title">Edit rate card</h2>
+                <p className="rate-card-creator">
+                  {editingRateCardFor.name} · {editingRateCardFor.handle}
+                </p>
+              </div>
+              <button
+                className="icon-button"
+                aria-label="Close rate card editor"
+                disabled={savingCreator}
+                onClick={() => setEditingRateCardFor(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={saveRateCard}>
+              <label>
+                Rate card (IDR)
+                <input
+                  autoFocus
+                  type="number"
+                  min="0"
+                  step="1000"
+                  inputMode="numeric"
+                  value={rateCardInput}
+                  onChange={(event) => setRateCardInput(event.target.value)}
+                  placeholder="e.g. 200000"
+                  disabled={savingCreator}
+                />
+              </label>
+              <p className="rate-card-help">
+                CPM, indicator, and contract recommendation update from the
+                latest seven videos with available view counts.
+              </p>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="button button-outline"
+                  disabled={savingCreator}
+                  onClick={() => setEditingRateCardFor(null)}
+                >
+                  Cancel
+                </button>
+                <button className="button button-dark" disabled={savingCreator}>
+                  {savingCreator ? "Saving..." : "Save rate card"}
+                </button>
+              </div>
+            </form>
           </section>
         </div>
       )}
@@ -1759,9 +2124,26 @@ function App() {
               <span>Rate card</span>
               <b>
                 {selected.price > 0
-                  ? `${money(selected.price)} per collaboration`
+                  ? `${rateCardMoney(selected.price)} per collaboration`
                   : "—"}
               </b>
+              <span>Total views (last 7)</span>
+              <b>
+                {displayMetric(
+                  creatorViewMetrics(selected).totalViews,
+                  (value) => value.toLocaleString("id-ID"),
+                )}
+              </b>
+              <span>CPM</span>
+              <b>
+                {displayMetric(creatorCpm(selected), (value) =>
+                  rateCardMoney(Math.round(value)),
+                )}
+              </b>
+              <span>Mean CPM indicator</span>
+              <b>{cpmIndicator(creatorCpm(selected)) || "—"}</b>
+              <span>Contract recommendation</span>
+              <b>{contractDecision(cpmIndicator(creatorCpm(selected)))}</b>
               <span>Contact</span>
               <b>{selected.email || "—"}</b>
               <span>Campaign history</span>
@@ -1846,6 +2228,12 @@ function App() {
               </p>
             )}
             <div className="modal-actions">
+              <button
+                className="button button-outline"
+                onClick={() => openRateCardEditor(selected)}
+              >
+                Edit rate card
+              </button>
               <button
                 className="button button-outline"
                 onClick={() => {

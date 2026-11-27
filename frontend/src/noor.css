@@ -1203,6 +1203,68 @@ body {
   background: #f7f9f7;
 }
 
+.directory-panel table {
+  min-width: 1440px;
+}
+
+.cpm-indicator,
+.contract-decision {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cpm-very-good,
+.contract-yes {
+  background: #e6f5e9;
+  color: #28743a;
+}
+
+.cpm-good {
+  background: #edf5e6;
+  color: #527b2e;
+}
+
+.cpm-consider {
+  background: #fff3cd;
+  color: #8a6400;
+}
+
+.cpm-poor {
+  background: #ffeadf;
+  color: #a74d24;
+}
+
+.cpm-very-poor,
+.contract-no {
+  background: #fde7e7;
+  color: #a33232;
+}
+
+.cpm-empty,
+.contract-empty {
+  color: var(--noor-muted);
+}
+
+.rate-card-modal {
+  width: min(440px, 100%);
+}
+
+.rate-card-creator,
+.rate-card-help {
+  color: var(--noor-muted);
+  font-size: 14px;
+  margin: 8px 0 0;
+}
+
+.rate-card-help {
+  line-height: 1.5;
+  margin-top: 12px;
+}
+
 .table-footer,
 .table-footer > div,
 .page-number {

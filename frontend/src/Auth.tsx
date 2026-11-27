@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useState,
   type FormEvent,
   type ReactNode,
@@ -16,6 +15,18 @@ import { ArrowRight, LockKeyhole, Mail, Sparkles } from "lucide-react";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+export const supabaseClient =
+  supabaseUrl && supabaseAnonKey
+    ? createClient(supabaseUrl, supabaseAnonKey, {
+        auth: {
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+          persistSession: true,
+          storage: window.localStorage,
+        },
+      })
+    : null;
 
 type AuthContextValue = {
   session: Session;
@@ -192,20 +203,7 @@ function LoginScreen({ client }: { client: SupabaseClient | null }) {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const client = useMemo(
-    () =>
-      supabaseUrl && supabaseAnonKey
-        ? createClient(supabaseUrl, supabaseAnonKey, {
-            auth: {
-              autoRefreshToken: true,
-              detectSessionInUrl: true,
-              persistSession: true,
-              storage: window.localStorage,
-            },
-          })
-        : null,
-    [],
-  );
+  const client = supabaseClient;
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(Boolean(client));
 
