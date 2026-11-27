@@ -79,7 +79,7 @@ type Campaign = {
   name: string;
   brand: string;
   goal: string;
-  budget: number;
+  budget: number | null;
   spent: number;
   start: string;
   end: string;
@@ -99,56 +99,6 @@ const starterHandles = new Set([
   "@ravi.eats",
   "@lenafischer",
 ]);
-const starterCampaigns: Campaign[] = [
-  {
-    id: "starter-1",
-    name: "Summer, Naturally",
-    brand: "Aesop",
-    goal: "Brand awareness",
-    budget: 24000,
-    spent: 16800,
-    start: "Jun 02",
-    end: "Jul 14",
-    status: "Active",
-    color: "#d7e5db",
-  },
-  {
-    id: "starter-2",
-    name: "The Everyday Edit",
-    brand: "COS",
-    goal: "Product launch",
-    budget: 18500,
-    spent: 18500,
-    start: "May 12",
-    end: "Jun 08",
-    status: "Completed",
-    color: "#e9dfce",
-  },
-  {
-    id: "starter-3",
-    name: "Made for Moving",
-    brand: "On Running",
-    goal: "Conversions",
-    budget: 32000,
-    spent: 12800,
-    start: "Jun 18",
-    end: "Aug 02",
-    status: "Active",
-    color: "#d8d8e9",
-  },
-  {
-    id: "starter-4",
-    name: "A Little More Color",
-    brand: "Glossier",
-    goal: "Engagement",
-    budget: 12000,
-    spent: 2400,
-    start: "Jul 01",
-    end: "Jul 28",
-    status: "Planned",
-    color: "#efd9dc",
-  },
-];
 const trends = [
   { month: "Jan", reach: 38, engagement: 31 },
   { month: "Feb", reach: 48, engagement: 39 },
@@ -180,10 +130,12 @@ const normalizedHandle = (handle: string) =>
   handle.trim().replace(/^@/, "").toLowerCase();
 function migratedCampaignId(id: string | number, userId: string) {
   const legacyId = String(id);
-  if (/^starter-[1-4]$/.test(legacyId) || legacyId.startsWith("legacy-"))
-    return legacyId;
-  if (/^[1-4]$/.test(legacyId)) return `starter-${legacyId}`;
+  if (legacyId.startsWith("legacy-")) return legacyId;
   return `legacy-${userId}-${legacyId}`;
+}
+function isSampleCampaignId(id: string | number) {
+  const legacyId = String(id);
+  return /^starter-[1-4]$/.test(legacyId) || /^[1-4]$/.test(legacyId);
 }
 function isCampaignRecord(value: unknown): value is Omit<Campaign, "id"> {
   if (typeof value !== "object" || value === null) return false;
@@ -192,7 +144,7 @@ function isCampaignRecord(value: unknown): value is Omit<Campaign, "id"> {
     typeof record.name === "string" &&
     typeof record.brand === "string" &&
     typeof record.goal === "string" &&
-    typeof record.budget === "number" &&
+    (typeof record.budget === "number" || record.budget === null) &&
     typeof record.spent === "number" &&
     typeof record.start === "string" &&
     typeof record.end === "string" &&
@@ -224,6 +176,17 @@ function fromCampaignRecordRow(value: unknown): Campaign {
 }
 function creatorIsInCampaign(person: Influencer, campaignId: string) {
   return person.campaignIds?.some((id) => String(id) === campaignId) ?? false;
+}
+function campaignBudgetUtilization(campaign: Campaign) {
+  return campaign.budget !== null && campaign.budget > 0
+    ? Math.round((campaign.spent / campaign.budget) * 100)
+    : null;
+}
+function campaignSchedule(campaign: Campaign) {
+  if (!campaign.start || !campaign.end) return "Jadwal belum ditentukan";
+  return campaign.start === campaign.end
+    ? campaign.start
+    : `${campaign.start} – ${campaign.end}`;
 }
 function isInfluencerRecord(value: unknown): value is Omit<Influencer, "id"> {
   if (typeof value !== "object" || value === null) return false;
@@ -376,13 +339,21 @@ function App() {
   const { user, signOut } = useAuth();
   const peopleStorageKey = `creatorly-people:${user.id}`;
   const campaignsStorageKey = `creatorly-campaigns:${user.id}`;
+  const pageStorageKey = `creatorly-page:${user.id}`;
   const [people, setPeople] = useState<Influencer[]>([]);
   const [peopleLoading, setPeopleLoading] = useState(true);
   const [peopleError, setPeopleError] = useState("");
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignsLoading, setCampaignsLoading] = useState(true);
   const [campaignsError, setCampaignsError] = useState("");
-  const [page, setPage] = useState("Overview"),
+  const [page, setPage] = useState(() => {
+      const savedPage = localStorage.getItem(pageStorageKey);
+      return savedPage &&
+        (savedPage === "Settings" ||
+          nav.some((item) => item.page === savedPage))
+        ? savedPage
+        : "Overview";
+    }),
     [query, setQuery] = useState(""),
     [platform, setPlatform] = useState("All platforms"),
     [modal, setModal] = useState(""),
@@ -418,6 +389,10 @@ function App() {
     includeShares: false,
   });
   useEffect(() => {
+    if (page === "Settings" || nav.some((item) => item.page === page))
+      localStorage.setItem(pageStorageKey, page);
+  }, [page, pageStorageKey]);
+  useEffect(() => {
     let active = true;
     async function loadSharedCampaigns() {
       setCampaignsLoading(true);
@@ -437,14 +412,14 @@ function App() {
               throw new Error(
                 "Some locally saved campaigns could not be migrated. Keep this browser data and contact support.",
               );
-            legacyCampaigns = (parsed as LegacyCampaign[]).map(
-              ({ id, ...campaign }) => ({
+            legacyCampaigns = (parsed as LegacyCampaign[])
+              .filter((campaign) => !isSampleCampaignId(campaign.id))
+              .map(({ id, ...campaign }) => ({
                 ...campaign,
                 id: migratedCampaignId(id, user.id),
-              }),
-            );
+              }));
           } else {
-            legacyCampaigns = starterCampaigns;
+            legacyCampaigns = [];
           }
           if (legacyCampaigns.length) {
             const { error } = await supabaseClient
@@ -503,9 +478,9 @@ function App() {
               )
               .map((person) => ({
                 ...person,
-                campaignIds: person.campaignIds?.map((id) =>
-                  migratedCampaignId(id, user.id),
-                ),
+                campaignIds: person.campaignIds
+                  ?.filter((id) => !isSampleCampaignId(id))
+                  .map((id) => migratedCampaignId(id, user.id)),
               }));
             if (legacyPeople.length) {
               const { error } = await supabaseClient
@@ -557,7 +532,7 @@ function App() {
       .map(engagementMetric)
       .filter((value): value is number => value !== null),
     avgEng = engagements.reduce((s, n) => s + n, 0) / (engagements.length || 1),
-    budget = campaigns.reduce((s, c) => s + c.budget, 0),
+    budget = campaigns.reduce((s, c) => s + (c.budget ?? 0), 0),
     views = people.reduce((s, p) => s + (viewsMetric(p) || 0), 0);
   async function persistCreator(person: Influencer, existingId?: number) {
     if (!supabaseClient)
@@ -1253,49 +1228,58 @@ function App() {
                     </button>
                   </div>
                   <div className="campaign-list">
-                    {campaigns.slice(0, 3).map((c) => (
-                      <div className="campaign-row" key={c.id}>
-                        <div
-                          className="brand-stamp"
-                          style={{ background: c.color }}
-                        >
-                          {c.brand.slice(0, 1)}
-                        </div>
-                        <div className="campaign-info">
-                          <b>{c.name}</b>
-                          <small>
-                            {c.brand} <span>·</span>{" "}
-                            {creatorsForCampaign(c).length} creators
-                          </small>
-                        </div>
-                        <div className="campaign-progress">
-                          <div>
-                            <span>
-                              {Math.round((c.spent / c.budget) * 100)}% spent
-                            </span>
-                            <small>{money(c.budget - c.spent)} left</small>
+                    {campaigns.slice(0, 3).map((c) => {
+                      const utilization = campaignBudgetUtilization(c);
+                      return (
+                        <div className="campaign-row" key={c.id}>
+                          <div
+                            className="brand-stamp"
+                            style={{ background: c.color }}
+                          >
+                            {c.brand.slice(0, 1)}
                           </div>
-                          <div className="progress">
-                            <i
-                              style={{
-                                width: `${(c.spent / c.budget) * 100}%`,
-                              }}
-                            />
+                          <div className="campaign-info">
+                            <b>{c.name}</b>
+                            <small>
+                              {c.brand} <span>·</span>{" "}
+                              {creatorsForCampaign(c).length} creators
+                            </small>
                           </div>
+                          <div className="campaign-progress">
+                            <div>
+                              <span>
+                                {utilization === null
+                                  ? "Budget TBD"
+                                  : `${utilization}% spent`}
+                              </span>
+                              <small>
+                                {c.budget === null
+                                  ? "Budget TBD"
+                                  : `${money(c.budget - c.spent)} left`}
+                              </small>
+                            </div>
+                            <div className="progress">
+                              <i
+                                style={{
+                                  width: `${utilization ?? 0}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <span
+                            className={`status status-${c.status.toLowerCase()}`}
+                          >
+                            {c.status}
+                          </span>
+                          <button
+                            className="row-more icon-button"
+                            onClick={() => toast(`${c.name} · ${c.status}`)}
+                          >
+                            <Ellipsis size={17} />
+                          </button>
                         </div>
-                        <span
-                          className={`status status-${c.status.toLowerCase()}`}
-                        >
-                          {c.status}
-                        </span>
-                        <button
-                          className="row-more icon-button"
-                          onClick={() => toast(`${c.name} · ${c.status}`)}
-                        >
-                          <Ellipsis size={17} />
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
                 <section className="panel top-creators">
@@ -1593,10 +1577,17 @@ function App() {
                     "In progress",
                     campaigns.filter((c) => c.status === "Active").length,
                   ],
-                  ["Total budget", money(budget)],
+                  [
+                    "Total budget",
+                    campaigns.some((campaign) => campaign.budget !== null)
+                      ? money(budget)
+                      : "TBD",
+                  ],
                   [
                     "Budget utilized",
-                    money(campaigns.reduce((s, c) => s + c.spent, 0)),
+                    campaigns.some((campaign) => campaign.budget !== null)
+                      ? money(campaigns.reduce((s, c) => s + c.spent, 0))
+                      : "TBD",
                   ],
                 ].map(([k, v]) => (
                   <div key={String(k)}>
@@ -1647,19 +1638,23 @@ function App() {
                       <div className="campaign-card-meta">
                         <span>
                           <CalendarDays size={14} />
-                          {c.start} – {c.end}
+                          {campaignSchedule(c)}
                         </span>
-                        <b>{money(c.budget)}</b>
+                        <b>{c.budget === null ? "TBD" : money(c.budget)}</b>
                       </div>
                       <div className="progress">
                         <i
-                          style={{ width: `${(c.spent / c.budget) * 100}%` }}
+                          style={{
+                            width: `${campaignBudgetUtilization(c) ?? 0}%`,
+                          }}
                         />
                       </div>
                       <div className="campaign-card-meta muted">
                         <span>{money(c.spent)} spent</span>
                         <span>
-                          {Math.round((c.spent / c.budget) * 100)}% utilized
+                          {campaignBudgetUtilization(c) === null
+                            ? "Budget TBD"
+                            : `${campaignBudgetUtilization(c)}% utilized`}
                         </span>
                       </div>
                       <button
@@ -2588,7 +2583,11 @@ function App() {
             <div className="campaign-detail-summary">
               <div>
                 <span>Budget</span>
-                <b>{money(selectedCampaign.budget)}</b>
+                <b>
+                  {selectedCampaign.budget === null
+                    ? "Belum ditentukan"
+                    : money(selectedCampaign.budget)}
+                </b>
               </div>
               <div>
                 <span>Spent</span>

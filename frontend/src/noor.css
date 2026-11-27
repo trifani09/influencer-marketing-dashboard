@@ -1158,6 +1158,7 @@ body {
 .status-active,
 .status-completed,
 .status-planned,
+.status-draft,
 .status-review,
 .engagement-pill,
 .sample-tag,
@@ -1165,6 +1166,10 @@ body {
 .brand-stamp {
   background: #fff0f2;
   color: #a63e56;
+}
+.status-draft {
+  background: #fff3cd;
+  color: #8a6400;
 }
 
 .campaign-row,
