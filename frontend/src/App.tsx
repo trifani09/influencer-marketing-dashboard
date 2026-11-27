@@ -62,7 +62,7 @@ type Influencer = {
   status: string;
   externalProfile?: ImportedProfile;
   notes?: string;
-  campaignIds?: number[];
+  campaignIds?: Array<string | number>;
 };
 type CreatorViewMetrics = {
   totalViews: number | null;
@@ -75,7 +75,7 @@ type CpmIndicator =
   | "Buruk"
   | "Sangat Buruk";
 type Campaign = {
-  id: number;
+  id: string;
   name: string;
   brand: string;
   goal: string;
@@ -84,8 +84,10 @@ type Campaign = {
   start: string;
   end: string;
   status: string;
-  creators: number;
   color: string;
+};
+type LegacyCampaign = Omit<Campaign, "id"> & {
+  id: number | string;
 };
 const starterHandles = new Set([
   "@sofialaurent",
@@ -99,7 +101,7 @@ const starterHandles = new Set([
 ]);
 const starterCampaigns: Campaign[] = [
   {
-    id: 1,
+    id: "starter-1",
     name: "Summer, Naturally",
     brand: "Aesop",
     goal: "Brand awareness",
@@ -108,11 +110,10 @@ const starterCampaigns: Campaign[] = [
     start: "Jun 02",
     end: "Jul 14",
     status: "Active",
-    creators: 8,
     color: "#d7e5db",
   },
   {
-    id: 2,
+    id: "starter-2",
     name: "The Everyday Edit",
     brand: "COS",
     goal: "Product launch",
@@ -121,11 +122,10 @@ const starterCampaigns: Campaign[] = [
     start: "May 12",
     end: "Jun 08",
     status: "Completed",
-    creators: 6,
     color: "#e9dfce",
   },
   {
-    id: 3,
+    id: "starter-3",
     name: "Made for Moving",
     brand: "On Running",
     goal: "Conversions",
@@ -134,11 +134,10 @@ const starterCampaigns: Campaign[] = [
     start: "Jun 18",
     end: "Aug 02",
     status: "Active",
-    creators: 12,
     color: "#d8d8e9",
   },
   {
-    id: 4,
+    id: "starter-4",
     name: "A Little More Color",
     brand: "Glossier",
     goal: "Engagement",
@@ -147,7 +146,6 @@ const starterCampaigns: Campaign[] = [
     start: "Jul 01",
     end: "Jul 28",
     status: "Planned",
-    creators: 5,
     color: "#efd9dc",
   },
 ];
@@ -180,6 +178,53 @@ const rateCardMoney = (n: number) =>
   }).format(n);
 const normalizedHandle = (handle: string) =>
   handle.trim().replace(/^@/, "").toLowerCase();
+function migratedCampaignId(id: string | number, userId: string) {
+  const legacyId = String(id);
+  if (/^starter-[1-4]$/.test(legacyId) || legacyId.startsWith("legacy-"))
+    return legacyId;
+  if (/^[1-4]$/.test(legacyId)) return `starter-${legacyId}`;
+  return `legacy-${userId}-${legacyId}`;
+}
+function isCampaignRecord(value: unknown): value is Omit<Campaign, "id"> {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.name === "string" &&
+    typeof record.brand === "string" &&
+    typeof record.goal === "string" &&
+    typeof record.budget === "number" &&
+    typeof record.spent === "number" &&
+    typeof record.start === "string" &&
+    typeof record.end === "string" &&
+    typeof record.status === "string" &&
+    typeof record.color === "string"
+  );
+}
+function isLegacyCampaign(value: unknown): value is LegacyCampaign {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    (typeof record.id === "number" || typeof record.id === "string") &&
+    isCampaignRecord(record)
+  );
+}
+function toCampaignRecordPayload(campaign: Campaign) {
+  const { id, ...record } = campaign;
+  return { id, record, updated_at: new Date().toISOString() };
+}
+function fromCampaignRecordRow(value: unknown): Campaign {
+  if (typeof value !== "object" || value === null)
+    throw new Error("The shared campaign database returned an invalid row.");
+  const row = value as Record<string, unknown>;
+  if (typeof row.id !== "string" || !row.id || !isCampaignRecord(row.record))
+    throw new Error(
+      "The shared campaign database returned invalid campaign data.",
+    );
+  return { ...row.record, id: row.id };
+}
+function creatorIsInCampaign(person: Influencer, campaignId: string) {
+  return person.campaignIds?.some((id) => String(id) === campaignId) ?? false;
+}
 function isInfluencerRecord(value: unknown): value is Omit<Influencer, "id"> {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
@@ -334,16 +379,20 @@ function App() {
   const [people, setPeople] = useState<Influencer[]>([]);
   const [peopleLoading, setPeopleLoading] = useState(true);
   const [peopleError, setPeopleError] = useState("");
-  const [campaigns, setCampaigns] = useState<Campaign[]>(
-    () =>
-      JSON.parse(localStorage.getItem(campaignsStorageKey) || "null") ||
-      starterCampaigns,
-  );
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [campaignsLoading, setCampaignsLoading] = useState(true);
+  const [campaignsError, setCampaignsError] = useState("");
   const [page, setPage] = useState("Overview"),
     [query, setQuery] = useState(""),
     [platform, setPlatform] = useState("All platforms"),
     [modal, setModal] = useState(""),
     [selected, setSelected] = useState<Influencer | null>(null),
+    [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null),
+    [campaignAssignmentFor, setCampaignAssignmentFor] =
+      useState<Influencer | null>(null),
+    [campaignChoice, setCampaignChoice] = useState(""),
+    [savingCampaign, setSavingCampaign] = useState(false),
+    [savingAssignment, setSavingAssignment] = useState(false),
     [mobileOpen, setMobileOpen] = useState(false),
     [accountMenuOpen, setAccountMenuOpen] = useState(false),
     [accountProfileOpen, setAccountProfileOpen] = useState(false),
@@ -370,6 +419,65 @@ function App() {
   });
   useEffect(() => {
     let active = true;
+    async function loadSharedCampaigns() {
+      setCampaignsLoading(true);
+      setCampaignsError("");
+      try {
+        if (!supabaseClient)
+          throw new Error(
+            "Supabase is not configured for shared campaign data.",
+          );
+        const migrationKey = `creatorly-campaigns-migrated:${user.id}`;
+        if (localStorage.getItem(migrationKey) !== "true") {
+          const legacyValue = localStorage.getItem(campaignsStorageKey);
+          let legacyCampaigns: Campaign[];
+          if (legacyValue) {
+            const parsed: unknown = JSON.parse(legacyValue);
+            if (!Array.isArray(parsed) || !parsed.every(isLegacyCampaign))
+              throw new Error(
+                "Some locally saved campaigns could not be migrated. Keep this browser data and contact support.",
+              );
+            legacyCampaigns = (parsed as LegacyCampaign[]).map(
+              ({ id, ...campaign }) => ({
+                ...campaign,
+                id: migratedCampaignId(id, user.id),
+              }),
+            );
+          } else {
+            legacyCampaigns = starterCampaigns;
+          }
+          if (legacyCampaigns.length) {
+            const { error } = await supabaseClient
+              .from("shared_campaign_records")
+              .upsert(legacyCampaigns.map(toCampaignRecordPayload), {
+                onConflict: "id",
+                ignoreDuplicates: true,
+              });
+            if (error) throw error;
+          }
+          localStorage.setItem(migrationKey, "true");
+          localStorage.removeItem(campaignsStorageKey);
+        }
+        const { data, error } = await supabaseClient
+          .from("shared_campaign_records")
+          .select("id, record")
+          .order("updated_at", { ascending: false });
+        if (error) throw error;
+        const loaded = (data || []).map(fromCampaignRecordRow);
+        if (active) setCampaigns(loaded);
+      } catch (error) {
+        if (active) setCampaignsError(errorMessage(error));
+      } finally {
+        if (active) setCampaignsLoading(false);
+      }
+    }
+    void loadSharedCampaigns();
+    return () => {
+      active = false;
+    };
+  }, [campaignsStorageKey, user.id]);
+  useEffect(() => {
+    let active = true;
     async function loadSharedCreators() {
       setPeopleLoading(true);
       setPeopleError("");
@@ -387,11 +495,18 @@ function App() {
               throw new Error(
                 "Some locally saved creator records could not be migrated. Keep this browser data and contact support.",
               );
-            const legacyPeople = (parsed as Influencer[]).filter(
-              (person) =>
-                person.externalProfile ||
-                !starterHandles.has(person.handle.toLowerCase()),
-            );
+            const legacyPeople = (parsed as Influencer[])
+              .filter(
+                (person) =>
+                  person.externalProfile ||
+                  !starterHandles.has(person.handle.toLowerCase()),
+              )
+              .map((person) => ({
+                ...person,
+                campaignIds: person.campaignIds?.map((id) =>
+                  migratedCampaignId(id, user.id),
+                ),
+              }));
             if (legacyPeople.length) {
               const { error } = await supabaseClient
                 .from("shared_creator_records")
@@ -472,9 +587,33 @@ function App() {
     });
     return saved;
   }
-  function persistCampaigns(next: Campaign[]) {
-    setCampaigns(next);
-    localStorage.setItem(campaignsStorageKey, JSON.stringify(next));
+  async function persistCampaign(campaign: Campaign) {
+    if (!supabaseClient)
+      throw new Error("Supabase is not configured for shared campaign data.");
+    const { data, error } = await supabaseClient
+      .from("shared_campaign_records")
+      .upsert(toCampaignRecordPayload(campaign), { onConflict: "id" })
+      .select("id, record")
+      .single();
+    if (error) throw error;
+    if (!data) throw new Error("Supabase did not return the saved campaign.");
+    const saved = fromCampaignRecordRow(data);
+    setCampaigns((current) => [
+      saved,
+      ...current.filter((item) => item.id !== saved.id),
+    ]);
+    return saved;
+  }
+  function creatorsForCampaign(campaign: Campaign) {
+    return people.filter((person) => creatorIsInCampaign(person, campaign.id));
+  }
+  function openCampaignAssignment(person: Influencer) {
+    const available = campaigns.find(
+      (campaign) => !creatorIsInCampaign(person, campaign.id),
+    );
+    setSelected(null);
+    setCampaignChoice(available?.id || "");
+    setCampaignAssignmentFor(person);
   }
   function toast(text: string) {
     setNotice(text);
@@ -679,28 +818,71 @@ function App() {
       setSavingCreator(false);
     }
   }
-  function addCampaign(e: React.FormEvent<HTMLFormElement>) {
+  async function addCampaign(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const name = String(f.get("name"));
-    persistCampaigns([
-      {
-        id: Date.now(),
-        name,
-        brand: String(f.get("brand")),
-        goal: String(f.get("goal")),
-        budget: Number(f.get("budget")),
-        spent: 0,
-        start: "Jul 10",
-        end: "Aug 10",
-        status: "Planned",
-        creators: 0,
-        color: "#dfe5d8",
-      },
-      ...campaigns,
-    ]);
-    setModal("");
-    toast("Campaign created");
+    const campaign: Campaign = {
+      id: crypto.randomUUID(),
+      name,
+      brand: String(f.get("brand")),
+      goal: String(f.get("goal")),
+      budget: Number(f.get("budget")),
+      spent: 0,
+      start: "Jul 10",
+      end: "Aug 10",
+      status: "Planned",
+      color: "#dfe5d8",
+    };
+    setSavingCampaign(true);
+    try {
+      await persistCampaign(campaign);
+      setModal("");
+      toast("Campaign created in the shared workspace");
+    } catch (error) {
+      toast(`Could not save campaign: ${errorMessage(error)}`);
+    } finally {
+      setSavingCampaign(false);
+    }
+  }
+  async function assignCreatorToCampaign(
+    event: React.FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+    if (!campaignAssignmentFor) return;
+    const targetCampaignId =
+      campaignChoice ||
+      campaigns.find(
+        (campaign) => !creatorIsInCampaign(campaignAssignmentFor, campaign.id),
+      )?.id;
+    if (!targetCampaignId) {
+      toast("Choose a campaign before assigning this influencer.");
+      return;
+    }
+    if (creatorIsInCampaign(campaignAssignmentFor, targetCampaignId)) {
+      toast("This influencer is already in that campaign.");
+      return;
+    }
+    setSavingAssignment(true);
+    try {
+      const saved = await persistCreator(
+        {
+          ...campaignAssignmentFor,
+          campaignIds: [
+            ...(campaignAssignmentFor.campaignIds || []).map(String),
+            targetCampaignId,
+          ],
+        },
+        campaignAssignmentFor.id,
+      );
+      setCampaignAssignmentFor(null);
+      setSelected(saved);
+      toast("Influencer added to the shared campaign");
+    } catch (error) {
+      toast(`Could not add influencer to campaign: ${errorMessage(error)}`);
+    } finally {
+      setSavingAssignment(false);
+    }
   }
   const calcInputs = (
     <div className="calc-fields">
@@ -850,6 +1032,7 @@ function App() {
                 </div>
                 <button
                   className="button button-dark"
+                  disabled={campaignsLoading}
                   onClick={() => setModal("campaign")}
                 >
                   <Plus size={16} /> New campaign
@@ -1081,7 +1264,8 @@ function App() {
                         <div className="campaign-info">
                           <b>{c.name}</b>
                           <small>
-                            {c.brand} <span>·</span> {c.creators} creators
+                            {c.brand} <span>·</span>{" "}
+                            {creatorsForCampaign(c).length} creators
                           </small>
                         </div>
                         <div className="campaign-progress">
@@ -1422,56 +1606,71 @@ function App() {
                 ))}
               </div>
               <section className="campaign-cards">
-                {campaigns.map((c) => (
-                  <article className="panel campaign-card" key={c.id}>
-                    <div className="campaign-card-top">
-                      <div
-                        className="brand-stamp large"
-                        style={{ background: c.color }}
-                      >
-                        {c.brand.slice(0, 1)}
+                {campaignsLoading ? (
+                  <div className="empty-state">Loading shared campaigns...</div>
+                ) : campaignsError ? (
+                  <div className="empty-state" role="alert">
+                    Could not load shared campaigns: {campaignsError}
+                  </div>
+                ) : campaigns.length === 0 ? (
+                  <div className="empty-state">
+                    No shared campaigns yet. Create one to get started.
+                  </div>
+                ) : (
+                  campaigns.map((c) => (
+                    <article className="panel campaign-card" key={c.id}>
+                      <div className="campaign-card-top">
+                        <div
+                          className="brand-stamp large"
+                          style={{ background: c.color }}
+                        >
+                          {c.brand.slice(0, 1)}
+                        </div>
+                        <span
+                          className={`status status-${c.status.toLowerCase()}`}
+                        >
+                          {c.status}
+                        </span>
+                        <button
+                          className="icon-button"
+                          onClick={() => toast(`${c.name} · ${c.goal}`)}
+                        >
+                          <Ellipsis size={17} />
+                        </button>
                       </div>
-                      <span
-                        className={`status status-${c.status.toLowerCase()}`}
-                      >
-                        {c.status}
-                      </span>
+                      <div className="eyebrow">{c.brand.toUpperCase()}</div>
+                      <h2>{c.name}</h2>
+                      <p>
+                        {c.goal} <span>·</span> {creatorsForCampaign(c).length}{" "}
+                        creators
+                      </p>
+                      <div className="campaign-card-meta">
+                        <span>
+                          <CalendarDays size={14} />
+                          {c.start} – {c.end}
+                        </span>
+                        <b>{money(c.budget)}</b>
+                      </div>
+                      <div className="progress">
+                        <i
+                          style={{ width: `${(c.spent / c.budget) * 100}%` }}
+                        />
+                      </div>
+                      <div className="campaign-card-meta muted">
+                        <span>{money(c.spent)} spent</span>
+                        <span>
+                          {Math.round((c.spent / c.budget) * 100)}% utilized
+                        </span>
+                      </div>
                       <button
-                        className="icon-button"
-                        onClick={() => toast(`${c.name} · ${c.goal}`)}
+                        className="campaign-detail"
+                        onClick={() => setSelectedCampaign(c)}
                       >
-                        <Ellipsis size={17} />
+                        View campaign <ArrowRight size={14} />
                       </button>
-                    </div>
-                    <div className="eyebrow">{c.brand.toUpperCase()}</div>
-                    <h2>{c.name}</h2>
-                    <p>
-                      {c.goal} <span>·</span> {c.creators} creators
-                    </p>
-                    <div className="campaign-card-meta">
-                      <span>
-                        <CalendarDays size={14} />
-                        {c.start} – {c.end}
-                      </span>
-                      <b>{money(c.budget)}</b>
-                    </div>
-                    <div className="progress">
-                      <i style={{ width: `${(c.spent / c.budget) * 100}%` }} />
-                    </div>
-                    <div className="campaign-card-meta muted">
-                      <span>{money(c.spent)} spent</span>
-                      <span>
-                        {Math.round((c.spent / c.budget) * 100)}% utilized
-                      </span>
-                    </div>
-                    <button
-                      className="campaign-detail"
-                      onClick={() => toast("Campaign details opened")}
-                    >
-                      View campaign <ArrowRight size={14} />
-                    </button>
-                  </article>
-                ))}
+                    </article>
+                  ))
+                )}
               </section>
             </>
           )}
@@ -1737,11 +1936,11 @@ function App() {
                   <span className="settings-readout">
                     Shared Supabase database{" "}
                     <span
-                      className={`status ${peopleError ? "status-review" : "status-active"}`}
+                      className={`status ${peopleError || campaignsError ? "status-review" : "status-active"}`}
                     >
-                      {peopleLoading
+                      {peopleLoading || campaignsLoading
                         ? "Connecting"
-                        : peopleError
+                        : peopleError || campaignsError
                           ? "Setup required"
                           : "Connected"}
                     </span>
@@ -1749,26 +1948,17 @@ function App() {
                 </label>
                 <div className="settings-foot">
                   <span>
-                    Influencers are shared with signed-in users; campaigns stay
-                    in this browser.
+                    Influencers, campaigns, and assignments are shared with
+                    signed-in users.
                   </span>
-                  <button
-                    className="button button-outline"
-                    onClick={() => {
-                      localStorage.removeItem(campaignsStorageKey);
-                      location.reload();
-                    }}
-                  >
-                    Reset local campaigns
-                  </button>
                 </div>
               </section>
               <div className="sample-note">
                 <span>
                   <Sparkles size={13} /> Shared creator workspace
                 </span>{" "}
-                Influencer records are shared through Supabase. Campaign data
-                remains local to this browser.
+                Influencers, campaigns, and their assignments sync through
+                Supabase across signed-in devices.
               </div>
             </>
           )}
@@ -1924,11 +2114,19 @@ function App() {
                 >
                   Cancel
                 </button>
-                <button className="button button-dark">
+                <button
+                  className="button button-dark"
+                  disabled={
+                    savingCampaign ||
+                    (modal !== "influencer" && campaignsLoading)
+                  }
+                >
                   <Plus size={15} />
-                  {modal === "influencer"
-                    ? "Add influencer"
-                    : "Create campaign"}
+                  {savingCampaign
+                    ? "Saving..."
+                    : modal === "influencer"
+                      ? "Add influencer"
+                      : "Create campaign"}
                 </button>
               </div>
             </form>
@@ -2245,16 +2443,194 @@ function App() {
               </button>
               <button
                 className="button button-dark"
-                onClick={() => {
-                  setSelected(null);
-                  setPage("Campaigns");
-                  toast("Choose a campaign to manage creator assignments");
-                }}
+                onClick={() => openCampaignAssignment(selected)}
               >
                 Add to campaign <ArrowRight size={15} />
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {campaignAssignmentFor && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !savingAssignment)
+              setCampaignAssignmentFor(null);
+          }}
+        >
+          <section
+            className="modal campaign-assignment-modal"
+            aria-labelledby="campaign-assignment-title"
+          >
+            <div className="modal-head">
+              <div>
+                <div className="eyebrow">CREATOR PARTNERSHIPS</div>
+                <h2 id="campaign-assignment-title">Add to campaign</h2>
+                <p className="rate-card-creator">
+                  {campaignAssignmentFor.name} · {campaignAssignmentFor.handle}
+                </p>
+              </div>
+              <button
+                className="icon-button"
+                aria-label="Close campaign assignment"
+                disabled={savingAssignment}
+                onClick={() => setCampaignAssignmentFor(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {campaignsLoading ? (
+              <p>Loading shared campaigns...</p>
+            ) : campaignsError ? (
+              <p className="external-warning" role="alert">
+                Could not load campaigns: {campaignsError}
+              </p>
+            ) : campaigns.length === 0 ? (
+              <div className="campaign-assignment-empty">
+                <p>Create a campaign before assigning an influencer.</p>
+                <button
+                  className="button button-outline"
+                  onClick={() => {
+                    setCampaignAssignmentFor(null);
+                    setModal("campaign");
+                  }}
+                >
+                  Create campaign
+                </button>
+              </div>
+            ) : campaigns.every((campaign) =>
+                creatorIsInCampaign(campaignAssignmentFor, campaign.id),
+              ) ? (
+              <p>This influencer is already assigned to every campaign.</p>
+            ) : (
+              <form onSubmit={assignCreatorToCampaign}>
+                <label>
+                  Choose a campaign
+                  <select
+                    required
+                    value={
+                      campaignChoice ||
+                      campaigns.find(
+                        (campaign) =>
+                          !creatorIsInCampaign(
+                            campaignAssignmentFor,
+                            campaign.id,
+                          ),
+                      )?.id ||
+                      ""
+                    }
+                    name="campaignId"
+                    onChange={(event) => setCampaignChoice(event.target.value)}
+                    disabled={savingAssignment}
+                  >
+                    {campaigns
+                      .filter(
+                        (campaign) =>
+                          !creatorIsInCampaign(
+                            campaignAssignmentFor,
+                            campaign.id,
+                          ),
+                      )
+                      .map((campaign) => (
+                        <option key={campaign.id} value={campaign.id}>
+                          {campaign.name} · {campaign.brand}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    disabled={savingAssignment}
+                    onClick={() => setCampaignAssignmentFor(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="button button-dark"
+                    disabled={savingAssignment}
+                  >
+                    {savingAssignment ? "Saving..." : "Add influencer"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+      {selectedCampaign && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) =>
+            event.target === event.currentTarget && setSelectedCampaign(null)
+          }
+        >
+          <section
+            className="modal campaign-details-modal"
+            aria-labelledby="campaign-details-title"
+          >
+            <div className="modal-head">
+              <div>
+                <div className="eyebrow">{selectedCampaign.brand}</div>
+                <h2 id="campaign-details-title">{selectedCampaign.name}</h2>
+                <p className="rate-card-creator">{selectedCampaign.goal}</p>
+              </div>
+              <button
+                className="icon-button"
+                aria-label="Close campaign details"
+                onClick={() => setSelectedCampaign(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="campaign-detail-summary">
+              <div>
+                <span>Budget</span>
+                <b>{money(selectedCampaign.budget)}</b>
+              </div>
+              <div>
+                <span>Spent</span>
+                <b>{money(selectedCampaign.spent)}</b>
+              </div>
+              <div>
+                <span>Status</span>
+                <b>{selectedCampaign.status}</b>
+              </div>
+            </div>
+            <h3 className="campaign-influencers-title">
+              Influencers ({creatorsForCampaign(selectedCampaign).length})
+            </h3>
+            {creatorsForCampaign(selectedCampaign).length ? (
+              <div className="campaign-influencer-list">
+                {creatorsForCampaign(selectedCampaign).map((person) => (
+                  <button
+                    className="campaign-influencer-row"
+                    key={person.id}
+                    onClick={() => {
+                      setSelectedCampaign(null);
+                      setSelected(person);
+                    }}
+                  >
+                    <Avatar p={person} size={36} />
+                    <span>
+                      <b>{person.name}</b>
+                      <small>
+                        {person.handle} · {person.platform}
+                      </small>
+                    </span>
+                    <ArrowRight size={15} />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="campaign-assignment-empty">
+                No influencers have been assigned yet. Open an influencer
+                profile and choose <b>Add to campaign</b>.
+              </p>
+            )}
+          </section>
         </div>
       )}
       {notice && (

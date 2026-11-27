@@ -1265,6 +1265,70 @@ body {
   margin-top: 12px;
 }
 
+.campaign-details-modal,
+.campaign-assignment-modal {
+  width: min(540px, 100%);
+}
+
+.campaign-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0 24px;
+}
+
+.campaign-detail-summary > div {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--noor-border);
+  border-radius: 9px;
+}
+
+.campaign-detail-summary span,
+.campaign-influencer-row small {
+  color: var(--noor-muted);
+  font-size: 12px;
+}
+
+.campaign-influencers-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.campaign-influencer-list {
+  display: grid;
+  gap: 6px;
+}
+
+.campaign-influencer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid var(--noor-border);
+  border-radius: 9px;
+  background: var(--noor-surface);
+  color: var(--noor-text);
+  text-align: left;
+}
+
+.campaign-influencer-row > span:nth-child(2) {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+}
+
+.campaign-influencer-row:hover {
+  background: var(--noor-raised);
+}
+
+.campaign-assignment-empty {
+  color: var(--noor-muted);
+  line-height: 1.5;
+}
+
 .table-footer,
 .table-footer > div,
 .page-number {

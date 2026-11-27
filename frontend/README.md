@@ -10,7 +10,7 @@ React/Vite frontend in this folder and a Node.js profile API in [`../backend/`](
 4. In a second terminal, start the profile API with `npm run dev:api`.
 5. Run automated API/provider tests with `npm test`; create a production frontend bundle with `npm run build`.
 
-Vite proxies `/api` requests to `localhost:3001` for local development. See [`../backend/README.md`](../backend/README.md) for separate deployment configuration. Influencer records, including rate cards and contact details, are stored in a shared Supabase table; campaigns remain in browser `localStorage`. On first load, saved influencer records are copied from that user's browser storage into Supabase without overwriting existing shared records. OAuth tokens are exchanged and used on the server, then discarded; this implementation does not persist provider tokens. Refreshing an official-API profile therefore asks the account owner to authorize again.
+Vite proxies `/api` requests to `localhost:3001` for local development. See [`../backend/README.md`](../backend/README.md) for separate deployment configuration. Influencer records, campaigns, and campaign assignments are stored in shared Supabase tables. On first load, saved influencer and campaign records are copied from that user's browser storage into Supabase without overwriting existing shared records. OAuth tokens are exchanged and used on the server, then discarded; this implementation does not persist provider tokens. Refreshing an official-API profile therefore asks the account owner to authorize again.
 
 ## Public legal pages
 
@@ -20,11 +20,13 @@ The bilingual Privacy Policy and Terms of Service are available as static pages 
 
 The dashboard uses Supabase Auth email/password sign-in. Create a Supabase project and enable email authentication. Add the project URL and publishable/anon key to `frontend/.env` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; add the same values to `backend/.env` as `SUPABASE_URL` and `SUPABASE_ANON_KEY`. These are public project values, not service-role secrets. Never put a service-role key in the frontend. Add `http://localhost:5173` to Supabase Auth's allowed redirect URLs for local signup confirmation. New users may need to confirm their email before signing in.
 
-The backend checks the Supabase access token for profile-import requests. Authentication accounts are managed by Supabase. Shared creator records require the SQL migration described below; campaign data remains browser-local and namespaced by the signed-in user.
+The backend checks the Supabase access token for profile-import requests. Authentication accounts are managed by Supabase. Shared creator and campaign records require the SQL migrations described below.
 
 ### Shared creator records
 
-Before using the shared influencer directory, open the Supabase project's **SQL Editor**, run the contents of [`../supabase/migrations/20261127_shared_creator_records.sql`](../supabase/migrations/20261127_shared_creator_records.sql), and reload the dashboard. The migration creates `shared_creator_records` and grants authenticated users read, insert, and update access through row-level security. As configured, every signed-in account in this Supabase project can view and edit shared creator details, including contact information and rate cards. There is no delete policy. Apply workspace-level access controls before using this setup for data that should not be visible to every account.
+Before using the shared workspace, open the Supabase project's **SQL Editor** and run both [`20261127_shared_creator_records.sql`](../supabase/migrations/20261127_shared_creator_records.sql) and [`20261127_shared_campaign_records.sql`](../supabase/migrations/20261127_shared_campaign_records.sql). These create the shared tables and grant authenticated users read, insert, and update access through row-level security. As configured, every signed-in account in this Supabase project can view and edit shared creator details, including contact information and rate cards, and shared campaigns. There is no delete policy. Apply workspace-level access controls before using this setup for data that should not be visible to every account.
+
+Existing browser-local influencer and campaign records are migrated the first time each account opens the updated app in that browser. Each teammate should sign in from the browser/device where their previous records were saved so those records can be copied into the shared workspace. Duplicate creators are matched by platform and handle; duplicate campaigns are not overwritten. New campaign assignments are saved on the shared creator record, so campaign creator counts and details use the same shared data across signed-in devices after reload.
 
 The Influencers directory has columns for total and average views across the latest seven videos with available view counts, rate card in IDR, CPM, CPM indicator, and a contract recommendation. Use the row's three-dot action to open creator details, then **Edit rate card**. CPM is `rate card / average views × 1,000`; the recommendation is Yes for “Sangat Bagus” and “Bagus,” No for the other CPM bands, and unavailable when the rate or views are missing. Instagram Login does not provide media view counts in this implementation, so its CPM may remain unavailable.
 
@@ -61,7 +63,7 @@ For UI development only, set `PROFILE_PROVIDER=mock`. It returns only the labele
 
 ## Storage recommendation
 
-The Node API handles validation, OAuth, provider requests, timeouts, and rate limiting. Shared creator records use Supabase as described above; campaign rows remain in `localStorage`. For a multi-team production workspace, add workspace-scoped authorization and audit controls, plus consent revocation and retention/deletion workflows. Provider tokens are intentionally discarded after each authorized fetch.
+The Node API handles validation, OAuth, provider requests, timeouts, and rate limiting. Shared creator records and campaigns use Supabase as described above. For a multi-team production workspace, add workspace-scoped authorization and audit controls, plus consent revocation and retention/deletion workflows. Provider tokens are intentionally discarded after each authorized fetch.
 
 ## Security and limitations
 
