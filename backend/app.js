@@ -1,5 +1,9 @@
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
+import {
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import { authenticateRequest } from "./auth.js";
 import { parseProfileUrl, ProfileUrlError } from "./profile-url.js";
 import {
@@ -69,6 +73,30 @@ const addCorsHeaders = (req, res, env) => {
 };
 
 async function readBody(req) {
+  if (req.body !== undefined) {
+    const body = req.body;
+    const serialized =
+      typeof body === "string" || Buffer.isBuffer(body)
+        ? body
+        : JSON.stringify(body);
+    if (Buffer.byteLength(serialized || "") > 16_384)
+      throw new ProviderError(
+        "INVALID_REQUEST",
+        "Request body is too large.",
+        413,
+      );
+    if (body && typeof body === "object" && !Buffer.isBuffer(body))
+      return body;
+    try {
+      return JSON.parse(serialized.toString());
+    } catch {
+      throw new ProviderError(
+        "INVALID_REQUEST",
+        "Send a valid JSON request body.",
+        400,
+      );
+    }
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -92,11 +120,78 @@ async function readBody(req) {
   }
 }
 
-export function createApiServer({
+function oauthStateSecret(platform, env) {
+  return platform === "TikTok"
+    ? env.TIKTOK_CLIENT_SECRET
+    : env.INSTAGRAM_API_MODE === "instagram-login"
+      ? env.INSTAGRAM_APP_SECRET
+      : env.META_APP_SECRET;
+}
+
+function signOAuthState(entry, env) {
+  const secret = oauthStateSecret(entry.platform, env);
+  if (!secret)
+    throw new ProviderError(
+      "SETUP_REQUIRED",
+      "The OAuth client secret is required to create a secure authorization request.",
+      503,
+    );
+  const payload = Buffer.from(
+    JSON.stringify({ ...entry, nonce: randomBytes(24).toString("hex") }),
+  ).toString("base64url");
+  const signature = createHmac("sha256", secret)
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+function verifyOAuthState(state, platform, env, now) {
+  if (typeof state !== "string" || state.length > 4096) return null;
+  const [payload, signature, extra] = state.split(".");
+  if (!payload || !signature || extra) return null;
+  let entry;
+  try {
+    entry = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const secret = oauthStateSecret(platform, env);
+  if (!secret || entry.platform?.toLowerCase() !== platform.toLowerCase())
+    return null;
+  const expected = createHmac("sha256", secret)
+    .update(payload)
+    .digest();
+  let actual;
+  try {
+    actual = Buffer.from(signature, "base64url");
+  } catch {
+    return null;
+  }
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
+    return null;
+  if (
+    !Number.isFinite(entry.createdAt) ||
+    now - entry.createdAt > 600_000 ||
+    entry.createdAt > now + 30_000 ||
+    !entry.requested ||
+    entry.requested.platform !== entry.platform ||
+    typeof entry.requested.username !== "string" ||
+    typeof entry.requested.profileUrl !== "string" ||
+    typeof entry.userId !== "string" ||
+    typeof entry.nonce !== "string" ||
+    entry.nonce.length < 32
+  )
+    return null;
+  return entry;
+}
+
+export function createApiHandler({
   env = process.env,
   fetchImpl = fetch,
   clock = () => Date.now(),
   states = new Map(),
+  statelessOAuth = false,
   profileFetcher = fetchFromConfiguredProvider,
   authorizedFetcher = fetchAuthorizedProfile,
   authenticate = authenticateRequest,
@@ -113,7 +208,7 @@ export function createApiServer({
     requests.set(key, recent);
     return true;
   };
-  return createServer(async (req, res) => {
+  return async (req, res) => {
     addCorsHeaders(req, res, env);
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -159,13 +254,16 @@ export function createApiServer({
             platformConfigured(requested.platform, env) &&
             (env.PROFILE_PROVIDER || "official") === "official"
           ) {
-            const state = randomBytes(24).toString("hex");
-            states.set(state, {
+            const entry = {
               requested,
               createdAt: clock(),
               platform: requested.platform,
               userId: req.authUser.id,
-            });
+            };
+            const state = statelessOAuth
+              ? signOAuthState(entry, env)
+              : randomBytes(24).toString("hex");
+            if (!statelessOAuth) states.set(state, entry);
             return json(res, error.status || 401, {
               error: {
                 code: error.code,
@@ -187,8 +285,12 @@ export function createApiServer({
       );
       if (req.method === "GET" && oauthCallback) {
         const state = url.searchParams.get("state");
-        const entry = state && states.get(state);
-        if (state) states.delete(state);
+        const platform =
+          oauthCallback[1] === "tiktok" ? "TikTok" : "Instagram";
+        const entry = statelessOAuth
+          ? verifyOAuthState(state, platform, env, clock())
+          : state && states.get(state);
+        if (state && !statelessOAuth) states.delete(state);
         if (
           !entry ||
           entry.platform.toLowerCase() !== oauthCallback[1] ||
@@ -263,5 +365,9 @@ export function createApiServer({
         },
       });
     }
-  });
+  };
+}
+
+export function createApiServer(options = {}) {
+  return createServer(createApiHandler(options));
 }

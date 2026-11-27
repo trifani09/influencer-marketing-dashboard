@@ -14,17 +14,15 @@ Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` in the backend environment. The API c
 
 You can also run `npm run dev` from `backend/`. Run backend tests with `npm test` from `backend/` or `npm test` from `frontend/`.
 
-## Deploy separately
+## Deploy frontend and API together on Vercel
 
-Deploy this folder as a Node.js web service on a host that supports a long-running Node process. Set the service root to `backend`, start command to `npm start`, and configure the backend environment variables in that host's dashboard. Do not copy secrets into frontend variables or source control.
+The repository root contains `vercel.json` and `api/[...path].js`. Together they build the Vite frontend from `frontend/` and expose the API as Vercel Functions on the same origin. This avoids needing a separate long-running backend service. Vercel Hobby has usage limits; check the current plan limits before relying on it for production traffic.
 
-For a separate frontend and backend origin, set:
+1. In Vercel Project Settings, set **Root Directory** to the repository root (not `frontend` or `backend`).
+2. Keep the build settings from the root `vercel.json`: install `npm --prefix frontend install`, build `npm --prefix frontend run build`, output `frontend/dist`.
+3. Add environment variables in Vercel. The frontend needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. The API needs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `APP_ORIGIN` set to the exact deployed frontend origin.
+4. For TikTok, add `PROFILE_PROVIDER=official`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, and `TIKTOK_REDIRECT_URI`. The redirect URI must be `https://<your-vercel-domain>/api/oauth/tiktok/callback` and match the URI registered in TikTok Developer.
+5. Add Meta credentials similarly if using Instagram Business Discovery. Keep all client secrets in Vercel environment variables; never expose them as `VITE_` variables or commit them.
+6. Redeploy after changing Root Directory or environment variables. Set `VITE_API_URL` only when the API is hosted on a different origin; with this same-origin setup leave it empty.
 
-- Backend `APP_ORIGIN` to the exact public frontend origin, such as `https://your-dashboard.vercel.app`.
-- Backend `API_ORIGIN` to the backend origin, such as `https://your-api-host.example`.
-- Frontend build variable `VITE_API_URL` to that same backend origin.
-- Meta/TikTok redirect URI to the backend origin plus `/api/oauth/{platform}/callback`.
-
-The backend allows browser API requests only from the configured `APP_ORIGIN`. For local development, keep `APP_ORIGIN=http://localhost:5173` and leave `API_ORIGIN` empty. Set `VITE_API_URL` in `frontend/.env` only when the frontend and backend have separate public origins.
-
-The current backend entry point runs a Node HTTP server. It is suitable for a regular Node service; deploying it as Vercel Functions requires converting the routes to function handlers and moving OAuth state/rate-limit state to shared storage.
+The Vercel function uses signed, short-lived OAuth state so the callback can be handled by a different serverless instance. Local development continues to use the in-memory state map. For a separate long-running backend, use `npm start` from the `backend` directory and configure `APP_ORIGIN`, `API_ORIGIN`, and frontend `VITE_API_URL` for the separate origins.

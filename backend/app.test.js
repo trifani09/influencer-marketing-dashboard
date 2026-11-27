@@ -101,6 +101,69 @@ test("returns account authorization URL when official API credentials exist but 
   });
 });
 
+test("validates signed OAuth state across separate stateless API instances", async () => {
+  const env = {
+    PROFILE_PROVIDER: "official",
+    TIKTOK_CLIENT_KEY: "test-client",
+    TIKTOK_CLIENT_SECRET: "test-secret",
+    TIKTOK_REDIRECT_URI: "https://app.test/api/oauth/tiktok/callback",
+  };
+  let state;
+  await withServer(
+    {
+      env,
+      statelessOAuth: true,
+      profileFetcher: async () => {
+        throw new ProviderError("AUTH_REQUIRED", "Authorize this account.", 401);
+      },
+    },
+    async (base) => {
+      const response = await post(base, "https://www.tiktok.com/@creator");
+      const body = await response.json();
+      assert.equal(response.status, 401);
+      state = new URL(body.error.authorizationUrl).searchParams.get("state");
+      assert.ok(state);
+    },
+  );
+
+  await withServer(
+    {
+      env,
+      statelessOAuth: true,
+      authorizedFetcher: async () => ({ username: "creator" }),
+    },
+    async (base) => {
+      const response = await fetch(
+        `${base}/api/oauth/tiktok/callback?code=fixture-code&state=${encodeURIComponent(state)}`,
+      );
+      const body = await response.text();
+      assert.equal(response.status, 200);
+      assert.match(body, /creator-profile-import/);
+      assert.match(body, /"username":"creator"/);
+    },
+  );
+});
+
+test("rejects tampered stateless OAuth state", async () => {
+  const env = {
+    TIKTOK_CLIENT_SECRET: "test-secret",
+  };
+  await withServer(
+    {
+      env,
+      statelessOAuth: true,
+      authorizedFetcher: async () => ({ username: "creator" }),
+    },
+    async (base) => {
+      const response = await fetch(
+        `${base}/api/oauth/tiktok/callback?code=fixture-code&state=invalid.signature`,
+      );
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error.code, "OAUTH_STATE_INVALID");
+    },
+  );
+});
+
 test("returns provider authorization errors safely from the OAuth callback", async () => {
   const states = new Map([
     [
