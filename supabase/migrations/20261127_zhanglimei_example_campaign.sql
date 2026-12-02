@@ -12,7 +12,8 @@ begin
     and handle_key = 'zhanglimei';
 
   if creator_row_id is null then
-    raise exception 'Instagram creator @zhanglimei must be migrated to shared_creator_records first.';
+    -- Existing workspaces may have this creator. Clean databases have no seed dependency.
+    return;
   end if;
 
   insert into public.shared_campaign_records (id, record, updated_at)

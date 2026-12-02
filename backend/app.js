@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { authenticateRequest } from "./auth.js";
+import { checkRateLimit, claimOAuthState, configuredAppOrigin } from "./security-controls.mjs";
 import { parseProfileUrl, ProfileUrlError } from "./profile-url.js";
 import {
   buildAuthorizationUrl,
@@ -23,20 +24,22 @@ const json = (res, status, data) => {
   });
   res.end(JSON.stringify(data));
 };
-const html = (res, content) => {
+const html = (res, content, nonce) => {
   res.writeHead(200, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "content-security-policy":
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      `default-src 'none'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`,
+    "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
   });
   res.end(content);
 };
 const oauthPopupResponse = (res, env, data) => {
-  const targetOrigin = JSON.stringify(
-    env.APP_ORIGIN || "http://localhost:5173",
-  ).replaceAll("<", "\\u003c");
+  const origin = configuredAppOrigin(env);
+  if (!origin) throw new ProviderError("SETUP_REQUIRED", "Configure the application origin.", 503);
+  const targetOrigin = JSON.stringify(origin).replaceAll("<", "\\u003c");
+  const nonce = randomBytes(18).toString("base64");
   const payload = JSON.stringify(data).replaceAll("<", "\\u003c");
   const message =
     data.type === "creator-profile-import"
@@ -54,12 +57,14 @@ const oauthPopupResponse = (res, env, data) => {
   );
   return html(
     res,
-    `<!doctype html><meta charset="utf-8"><title>Social profile authorization</title><p>${visibleMessage}</p><script>history.replaceState(null,'',location.pathname);if(window.opener){window.opener.postMessage(${payload},${targetOrigin});setTimeout(()=>window.close(),700)}</script>`,
+    `<!doctype html><meta charset="utf-8"><title>Social profile authorization</title><p>${visibleMessage}</p><script nonce="${nonce}">history.replaceState(null,'',location.pathname);if(window.opener){window.opener.postMessage(${payload},${targetOrigin});setTimeout(()=>window.close(),700)}</script>`,
+    nonce,
   );
 };
 const addCorsHeaders = (req, res, env) => {
   const origin = req.headers.origin;
-  const allowedOrigin = env.APP_ORIGIN || "http://localhost:5173";
+  const allowedOrigin = configuredAppOrigin(env);
+  if (origin) res.setHeader("vary", "Origin");
   if (origin && origin === allowedOrigin) {
     res.setHeader("access-control-allow-origin", origin);
     res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
@@ -157,7 +162,7 @@ function verifyOAuthState(state, platform, env, now) {
   }
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
   const secret = oauthStateSecret(platform, env);
-  if (!secret || entry.platform?.toLowerCase() !== platform.toLowerCase())
+  if (!secret || typeof entry.platform !== "string" || entry.platform.toLowerCase() !== platform.toLowerCase())
     return null;
   const expected = createHmac("sha256", secret)
     .update(payload)
@@ -186,6 +191,23 @@ function verifyOAuthState(state, platform, env, now) {
   return entry;
 }
 
+function validateCallbackConfiguration(platform, env) {
+  const isTikTok = platform === "TikTok";
+  const raw = isTikTok ? env.TIKTOK_REDIRECT_URI
+    : env.INSTAGRAM_API_MODE === "instagram-login" ? env.INSTAGRAM_REDIRECT_URI : env.META_REDIRECT_URI;
+  try {
+    const callback = new URL(raw);
+    const local = env.NODE_ENV !== "production" && ["localhost", "127.0.0.1", "[::1]"].includes(callback.hostname);
+    const expectedPath = `/api/oauth/${platform.toLowerCase()}/callback`;
+    if ((callback.protocol !== "https:" && !(local && callback.protocol === "http:"))
+      || callback.username || callback.password || callback.search || callback.hash
+      || callback.pathname !== expectedPath || (env.API_ORIGIN && callback.origin !== env.API_ORIGIN)
+      || !configuredAppOrigin(env)) throw new Error("Invalid callback configuration");
+  } catch {
+    throw new ProviderError("SETUP_REQUIRED", "Configure the application origin and registered OAuth callback.", 503);
+  }
+}
+
 export function createApiHandler({
   env = process.env,
   fetchImpl = fetch,
@@ -198,8 +220,14 @@ export function createApiHandler({
 } = {}) {
   const requests = new Map();
   const limitRequest = (req) => {
-    const key = req.socket.remoteAddress || "unknown";
+    const key = req.socket?.remoteAddress || "unknown";
     const now = clock();
+    if (requests.size >= 1024) {
+      for (const [address, attempts] of requests) {
+        if (attempts.at(-1) <= now - 60_000) requests.delete(address);
+      }
+      if (requests.size >= 1024 && !requests.has(key)) return false;
+    }
     const recent = (requests.get(key) || []).filter(
       (time) => now - time < 60_000,
     );
@@ -214,10 +242,12 @@ export function createApiHandler({
       res.writeHead(204);
       return res.end();
     }
-    const url = new URL(
-      req.url || "/",
-      `http://${req.headers.host || "localhost"}`,
-    );
+    let url;
+    try {
+      url = new URL(req.url || "/", "http://localhost");
+    } catch {
+      return json(res, 400, { error: { code: "INVALID_REQUEST", message: "Invalid request URL." } });
+    }
     if (!url.pathname.startsWith("/api/"))
       return json(res, 404, {
         error: { code: "NOT_FOUND", message: "Route not found." },
@@ -234,8 +264,18 @@ export function createApiHandler({
         return json(res, 200, getProviderStatus(env));
       if (req.method === "POST" && url.pathname === "/api/profiles/fetch") {
         req.authUser = await authenticate(req, env, fetchImpl);
+        let allowed;
+        try {
+          allowed = await checkRateLimit(env, fetchImpl, req.headers.authorization, "profile");
+        } catch {
+          throw new ProviderError("SECURITY_CONTROL_UNAVAILABLE", "Try again shortly.", 503);
+        }
+        if (!allowed) {
+          res.setHeader("retry-after", "60");
+          throw new ProviderError("RATE_LIMITED", "Too many profile requests.", 429);
+        }
         const body = await readBody(req);
-        if (typeof body.url !== "string")
+        if (typeof body?.url !== "string")
           throw new ProviderError(
             "INVALID_PROFILE_URL",
             "Enter a TikTok or Instagram profile URL.",
@@ -254,6 +294,7 @@ export function createApiHandler({
             platformConfigured(requested.platform, env) &&
             (env.PROFILE_PROVIDER || "official") === "official"
           ) {
+            validateCallbackConfiguration(requested.platform, env);
             const entry = {
               requested,
               createdAt: clock(),
@@ -263,7 +304,13 @@ export function createApiHandler({
             const state = statelessOAuth
               ? signOAuthState(entry, env)
               : randomBytes(24).toString("hex");
-            if (!statelessOAuth) states.set(state, entry);
+            if (!statelessOAuth) {
+              for (const [key, value] of states) {
+                if (clock() - value.createdAt > 600_000) states.delete(key);
+              }
+              if (states.size >= 1024) throw new ProviderError("RATE_LIMITED", "Too many pending authorizations.", 429);
+              states.set(state, entry);
+            }
             return json(res, error.status || 401, {
               error: {
                 code: error.code,
@@ -301,6 +348,15 @@ export function createApiHandler({
             "This authorization request expired. Start again from the dashboard.",
             400,
           );
+        if (statelessOAuth && env.OAUTH_STATE_CLAIM_SECRET) {
+          let claimed;
+          try {
+            claimed = await claimOAuthState(env, fetchImpl, platform, entry.nonce);
+          } catch {
+            throw new ProviderError("SECURITY_CONTROL_UNAVAILABLE", "Start authorization again shortly.", 503);
+          }
+          if (!claimed) throw new ProviderError("OAUTH_STATE_INVALID", "Start authorization again.", 400);
+        }
         if (url.searchParams.has("error") || !url.searchParams.has("code"))
           return oauthPopupResponse(res, env, {
             type: "creator-profile-import-error",

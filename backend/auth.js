@@ -4,7 +4,8 @@ const authTimeout = () => AbortSignal.timeout(5000);
 
 export async function authenticateRequest(req, env, fetchImpl = fetch) {
   const authorization = req.headers.authorization || "";
-  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  const token = typeof authorization === "string" && authorization.length <= 8192
+    ? authorization.match(/^Bearer[ \t]+([^\s,]+)$/i)?.[1] : null;
 
   if (!token) {
     throw new ProviderError(
@@ -43,6 +44,9 @@ export async function authenticateRequest(req, env, fetchImpl = fetch) {
     );
   }
 
+  if (!response.ok && response.status !== 401 && response.status !== 403) {
+    throw new ProviderError("AUTH_PROVIDER_UNAVAILABLE", "Authentication service could not verify your session. Try again shortly.", 503);
+  }
   if (!response.ok) {
     throw new ProviderError(
       "AUTHENTICATION_REQUIRED",

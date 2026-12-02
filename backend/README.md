@@ -1,5 +1,7 @@
 # Backend API (`backend`)
 
+See [Backend finalization and staging handoff](FINALIZATION.md) for the platform API inventory, security settings, and deployment checklist.
+
 This folder contains the independent Node.js API for social profile imports. It uses Node's built-in HTTP server and has no external runtime dependencies.
 
 ## Run locally from the frontend folder

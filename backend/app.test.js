@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApiServer } from "./app.js";
+import { createServer } from "node:http";
 import { ProviderError } from "./providers.js";
+import { createPlatformHandler } from "./vercel-handler.js";
 
 async function withServer(options, run) {
   const server = createApiServer({
@@ -27,6 +29,21 @@ const post = (base, url) =>
     },
     body: JSON.stringify({ url }),
   });
+
+test("shared platform entry point serves legacy and protected versioned routes", async () => {
+  const server = createServer(createPlatformHandler());
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await fetch(`${origin}/api/config`)).status, 200);
+    const response = await fetch(`${origin}/api/v1/auth/me`);
+    assert.equal(response.status, 401);
+    assert.ok(response.headers.get("x-request-id"));
+    assert.equal((await response.json()).error.code, "AUTHENTICATION_REQUIRED");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
 
 test("accepts valid Instagram and TikTok profile URLs and rejects unsupported links", async () => {
   const env = { PROFILE_PROVIDER: "mock", NODE_ENV: "test" };
@@ -107,6 +124,9 @@ test("validates signed OAuth state across separate stateless API instances", asy
     TIKTOK_CLIENT_KEY: "test-client",
     TIKTOK_CLIENT_SECRET: "test-secret",
     TIKTOK_REDIRECT_URI: "https://app.test/api/oauth/tiktok/callback",
+    SUPABASE_URL: "https://supabase.example",
+    SUPABASE_ANON_KEY: "fixture-public-key",
+    OAUTH_STATE_CLAIM_SECRET: "fixture-secret-at-least-32-characters",
   };
   let state;
   await withServer(
@@ -126,22 +146,54 @@ test("validates signed OAuth state across separate stateless API instances", asy
     },
   );
 
-  await withServer(
-    {
+  const consumed = new Set();
+  const callbackOptions = {
       env,
       statelessOAuth: true,
+      fetchImpl: async (url, options) => {
+        assert.equal(url.pathname, "/rest/v1/rpc/noor_claim_oauth_state");
+        const { digest, claim_secret } = JSON.parse(options.body);
+        assert.match(digest, /^[0-9a-f]{64}$/);
+        assert.equal(claim_secret, env.OAUTH_STATE_CLAIM_SECRET);
+        const firstUse = !consumed.has(digest);
+        consumed.add(digest);
+        return Response.json(firstUse);
+      },
       authorizedFetcher: async () => ({ username: "creator" }),
-    },
+  };
+  await withServer(
+    callbackOptions,
     async (base) => {
       const response = await fetch(
         `${base}/api/oauth/tiktok/callback?code=fixture-code&state=${encodeURIComponent(state)}`,
       );
       const body = await response.text();
       assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-security-policy"), /script-src 'nonce-/);
+      assert.equal(response.headers.get("referrer-policy"), "no-referrer");
       assert.match(body, /creator-profile-import/);
       assert.match(body, /"username":"creator"/);
     },
   );
+  await withServer(callbackOptions, async (base) => {
+    const response = await fetch(`${base}/api/oauth/tiktok/callback?code=another-code&state=${encodeURIComponent(state)}`);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, "OAUTH_STATE_INVALID");
+  });
+});
+
+test("rejects non-HTTPS public OAuth callback configuration", async () => {
+  await withServer({ env: {
+    NODE_ENV: "production",
+    APP_ORIGIN: "https://app.test",
+    TIKTOK_CLIENT_KEY: "fixture-client",
+    TIKTOK_CLIENT_SECRET: "fixture-secret",
+    TIKTOK_REDIRECT_URI: "http://app.test/api/oauth/tiktok/callback",
+  } }, async (base) => {
+    const response = await post(base, "https://www.tiktok.com/@creator");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, "SETUP_REQUIRED");
+  });
 });
 
 test("rejects tampered stateless OAuth state", async () => {
