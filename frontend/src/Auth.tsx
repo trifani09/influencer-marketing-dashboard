@@ -12,6 +12,7 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { ArrowRight, LockKeyhole, Mail, Sparkles } from "lucide-react";
+import { ApiError, createApiClient } from "./api";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -35,6 +36,18 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+export const apiRequest = createApiClient(
+  import.meta.env.VITE_API_URL || "",
+  async () => (await supabaseClient?.auth.getSession())?.data.session?.access_token,
+  async () => {
+    const result = await supabaseClient?.auth.refreshSession();
+    if (result?.error && (!result.error.status || result.error.status >= 500)) {
+      throw new ApiError(0, "AUTH_UNAVAILABLE", "Could not refresh your session. Try again.");
+    }
+    return result?.data.session?.access_token;
+  },
+);
 
 function LoginScreen({ client }: { client: SupabaseClient | null }) {
   const [mode, setMode] = useState<"login" | "signup">("login");

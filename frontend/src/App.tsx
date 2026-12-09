@@ -44,6 +44,7 @@ import ProfileImport from "./ProfileImport";
 import type { ImportedProfile } from "./profileTypes";
 import { compactCount } from "./formatters";
 import { supabaseClient, useAuth } from "./Auth";
+import type { AdminPage } from "./routes";
 
 type Influencer = {
   id: number;
@@ -118,7 +119,7 @@ const nav = [
   { label: "Influencers", page: "Influencers", icon: Users },
   { label: "Campaigns", page: "Campaigns", icon: Target },
   { label: "Calculator", page: "Calculator", icon: Gauge },
-];
+] as const;
 const money = (n: number) => "$" + n.toLocaleString("en-US");
 const rateCardMoney = (n: number) =>
   new Intl.NumberFormat("id-ID", {
@@ -335,26 +336,17 @@ function Avatar({ p, size = 40 }: { p: Influencer; size?: number }) {
     </span>
   );
 }
-function App() {
+function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) => void }) {
   const { user, signOut } = useAuth();
   const peopleStorageKey = `creatorly-people:${user.id}`;
   const campaignsStorageKey = `creatorly-campaigns:${user.id}`;
-  const pageStorageKey = `creatorly-page:${user.id}`;
   const [people, setPeople] = useState<Influencer[]>([]);
   const [peopleLoading, setPeopleLoading] = useState(true);
   const [peopleError, setPeopleError] = useState("");
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignsLoading, setCampaignsLoading] = useState(true);
   const [campaignsError, setCampaignsError] = useState("");
-  const [page, setPage] = useState(() => {
-      const savedPage = localStorage.getItem(pageStorageKey);
-      return savedPage &&
-        (savedPage === "Settings" ||
-          nav.some((item) => item.page === savedPage))
-        ? savedPage
-        : "Overview";
-    }),
-    [query, setQuery] = useState(""),
+  const [query, setQuery] = useState(""),
     [platform, setPlatform] = useState("All platforms"),
     [modal, setModal] = useState(""),
     [selected, setSelected] = useState<Influencer | null>(null),
@@ -391,10 +383,6 @@ function App() {
     views: "0",
     includeShares: false,
   });
-  useEffect(() => {
-    if (page === "Settings" || nav.some((item) => item.page === page))
-      localStorage.setItem(pageStorageKey, page);
-  }, [page, pageStorageKey]);
   useEffect(() => {
     let active = true;
     async function loadSharedCampaigns() {
