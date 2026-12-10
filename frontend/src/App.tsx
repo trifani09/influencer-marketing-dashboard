@@ -41,6 +41,7 @@ import {
   YAxis,
 } from "recharts";
 import ProfileImport from "./ProfileImport";
+import { importLocalCampaigns } from "./campaignMigration";
 import type { ImportedProfile } from "./profileTypes";
 import { compactCount } from "./formatters";
 import { supabaseClient, useAuth } from "./Auth";
@@ -160,10 +161,6 @@ function isLegacyCampaign(value: unknown): value is LegacyCampaign {
     (typeof record.id === "number" || typeof record.id === "string") &&
     isCampaignRecord(record)
   );
-}
-function toCampaignRecordPayload(campaign: Campaign) {
-  const { id, ...record } = campaign;
-  return { id, record, updated_at: new Date().toISOString() };
 }
 function fromCampaignRecordRow(value: unknown): Campaign {
   if (typeof value !== "object" || value === null)
@@ -346,6 +343,10 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignsLoading, setCampaignsLoading] = useState(true);
   const [campaignsError, setCampaignsError] = useState("");
+  const [campaignImportMessage, setCampaignImportMessage] = useState("");
+  const [campaignBackupAvailable, setCampaignBackupAvailable] = useState(false);
+  const [campaignMigrationPending, setCampaignMigrationPending] = useState(false);
+  const [campaignImportRunning, setCampaignImportRunning] = useState(false);
   const [query, setQuery] = useState(""),
     [platform, setPlatform] = useState("All platforms"),
     [modal, setModal] = useState(""),
@@ -393,38 +394,25 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
           throw new Error(
             "Supabase is not configured for shared campaign data.",
           );
+        const client = supabaseClient;
         const migrationKey = `creatorly-campaigns-migrated:${user.id}`;
-        if (localStorage.getItem(migrationKey) !== "true") {
-          const legacyValue = localStorage.getItem(campaignsStorageKey);
-          let legacyCampaigns: Campaign[];
-          if (legacyValue) {
-            const parsed: unknown = JSON.parse(legacyValue);
-            if (!Array.isArray(parsed) || !parsed.every(isLegacyCampaign))
-              throw new Error(
-                "Some locally saved campaigns could not be migrated. Keep this browser data and contact support.",
-              );
-            legacyCampaigns = (parsed as LegacyCampaign[])
-              .filter((campaign) => !isSampleCampaignId(campaign.id))
-              .map(({ id, ...campaign }) => ({
-                ...campaign,
-                id: migratedCampaignId(id, user.id),
-              }));
+        if (localStorage.getItem(migrationKey) !== "verified:v1") {
+          const localSource = localStorage.getItem(campaignsStorageKey);
+          if (localSource !== null) {
+            const backupKey = `${campaignsStorageKey}:backup:v1`;
+            if (localStorage.getItem(backupKey) === null) {
+              localStorage.setItem(backupKey, JSON.stringify({ backedUpAt: new Date().toISOString(), raw: localSource }));
+            }
+            if (active) {
+              setCampaignBackupAvailable(true);
+              setCampaignMigrationPending(true);
+              setCampaignImportMessage("Export a local backup before importing these campaigns. No local data will be removed.");
+            }
           } else {
-            legacyCampaigns = [];
+            localStorage.setItem(migrationKey, "verified:v1");
           }
-          if (legacyCampaigns.length) {
-            const { error } = await supabaseClient
-              .from("shared_campaign_records")
-              .upsert(legacyCampaigns.map(toCampaignRecordPayload), {
-                onConflict: "id",
-                ignoreDuplicates: true,
-              });
-            if (error) throw error;
-          }
-          localStorage.setItem(migrationKey, "true");
-          localStorage.removeItem(campaignsStorageKey);
         }
-        const { data, error } = await supabaseClient
+        const { data, error } = await client
           .from("shared_campaign_records")
           .select("id, record")
           .order("updated_at", { ascending: false });
@@ -432,7 +420,15 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
         const loaded = (data || []).map(fromCampaignRecordRow);
         if (active) setCampaigns(loaded);
       } catch (error) {
-        if (active) setCampaignsError(errorMessage(error));
+        if (active) {
+          setCampaignsError(errorMessage(error));
+          const backupAvailable = localStorage.getItem(`${campaignsStorageKey}:backup:v1`) !== null
+            || localStorage.getItem(campaignsStorageKey) !== null;
+          if (backupAvailable) {
+            setCampaignBackupAvailable(true);
+            setCampaignImportMessage("Campaign import stopped before completion. Export the retained local data and backup before retrying.");
+          }
+        }
       } finally {
         if (active) setCampaignsLoading(false);
       }
@@ -556,11 +552,13 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
   async function persistCampaign(campaign: Campaign) {
     if (!supabaseClient)
       throw new Error("Supabase is not configured for shared campaign data.");
-    const { data, error } = await supabaseClient
-      .from("shared_campaign_records")
-      .upsert(toCampaignRecordPayload(campaign), { onConflict: "id" })
-      .select("id, record")
-      .single();
+    const { id, ...record } = campaign;
+    const query = editingCampaignFor?.id === id
+      ? supabaseClient.from("shared_campaign_records")
+        .update({ record, updated_at: new Date().toISOString() }).eq("id", id)
+      : supabaseClient.from("shared_campaign_records")
+        .insert({ id, record, updated_at: new Date().toISOString() });
+    const { data, error } = await query.select("id, record").single();
     if (error) throw error;
     if (!data) throw new Error("Supabase did not return the saved campaign.");
     const saved = fromCampaignRecordRow(data);
@@ -569,6 +567,70 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
       ...current.filter((item) => item.id !== saved.id),
     ]);
     return saved;
+  }
+  async function runCampaignImport() {
+    if (!supabaseClient) return;
+    setCampaignImportRunning(true);
+    setCampaignImportMessage("Importing and verifying local campaigns…");
+    try {
+      const client = supabaseClient;
+      const report = await importLocalCampaigns<LegacyCampaign>({
+        storage: localStorage,
+        sourceKey: campaignsStorageKey,
+        markerKey: `creatorly-campaigns-migrated:${user.id}`,
+        backupKey: `${campaignsStorageKey}:backup:v1`,
+        reportKey: `${campaignsStorageKey}:import-report:v1`,
+        isRecord: isLegacyCampaign,
+        targetId: (id) => migratedCampaignId(id, user.id),
+        getExisting: async (id) => {
+          const { data, error } = await client.from("shared_campaign_records")
+            .select("id, record").eq("id", id).maybeSingle();
+          if (error) throw error;
+          return data;
+        },
+        insertOne: async (row) => {
+          const { error } = await client.from("shared_campaign_records")
+            .insert({ id: row.id, record: row.record });
+          if (error) throw error;
+        },
+        readBack: async (id) => {
+          const { data, error } = await client.from("shared_campaign_records")
+            .select("id, record").eq("id", id).maybeSingle();
+          if (error) throw error;
+          return data;
+        },
+      });
+      const conflicts = report?.items.filter((item) => item.status.startsWith("Conflict")).length ?? 0;
+      const failures = report?.items.filter((item) => item.status.startsWith("Failed")).length ?? 0;
+      const pending = report?.items.filter((item) => item.status.startsWith("Pending")).length ?? 0;
+      if (!report || (!conflicts && !failures && !pending)) {
+        setCampaignMigrationPending(false);
+        setCampaignImportMessage("Local campaigns were verified. The original local data and backup are retained.");
+      } else {
+        setCampaignImportMessage(`Import needs attention: ${conflicts} conflict(s), ${failures} failed, ${pending} pending. Exported backup and local data are retained.`);
+      }
+      const { data, error } = await client.from("shared_campaign_records")
+        .select("id, record").order("updated_at", { ascending: false });
+      if (error) throw error;
+      setCampaigns((data ?? []).map(fromCampaignRecordRow));
+    } catch (error) {
+      setCampaignImportMessage(`Import stopped: ${errorMessage(error)}. Local data and backup are retained.`);
+    } finally {
+      setCampaignImportRunning(false);
+    }
+  }
+  function exportCampaignImportBackup() {
+    const backup = localStorage.getItem(`${campaignsStorageKey}:backup:v1`);
+    const report = localStorage.getItem(`${campaignsStorageKey}:import-report:v1`);
+    const source = localStorage.getItem(campaignsStorageKey);
+    const contents = JSON.stringify({ exportedAt: new Date().toISOString(), source, backup, report }, null, 2);
+    const blob = new Blob([contents], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `campaign-import-backup-${user.id}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
   function openCampaignEditor(campaign: Campaign) {
     setSelectedCampaign(null);
@@ -1629,6 +1691,26 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
                   </div>
                 ))}
               </div>
+              {(campaignImportMessage || campaignBackupAvailable) && (
+                <div className="empty-state" role="alert">
+                  {campaignImportMessage && <p>{campaignImportMessage}</p>}
+                  <button className="button button-outline" onClick={exportCampaignImportBackup}>
+                    <Download size={16} /> Export local backup and report
+                  </button>
+                  {campaignMigrationPending && (
+                    <button
+                      className="button button-dark"
+                      disabled={campaignImportRunning}
+                      onClick={() => {
+                        exportCampaignImportBackup();
+                        void runCampaignImport();
+                      }}
+                    >
+                      <RefreshCw size={16} /> {campaignImportRunning ? "Importing…" : "Export backup and import"}
+                    </button>
+                  )}
+                </div>
+              )}
               <section className="campaign-cards">
                 {campaignsLoading ? (
                   <div className="empty-state">Loading shared campaigns...</div>
