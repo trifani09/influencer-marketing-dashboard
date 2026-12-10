@@ -119,6 +119,7 @@ const nav = [
   { label: "Dashboard", page: "Overview", icon: LayoutDashboard },
   { label: "Influencers", page: "Influencers", icon: Users },
   { label: "Campaigns", page: "Campaigns", icon: Target },
+  { label: "Public Campaigns", page: "OpenCampaigns", icon: Target },
   { label: "Calculator", page: "Calculator", icon: Gauge },
 ] as const;
 const money = (n: number) => "$" + n.toLocaleString("en-US");

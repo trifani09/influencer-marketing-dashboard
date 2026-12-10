@@ -1468,6 +1468,33 @@ body {
   color: var(--noor-pink-light);
 }
 
+.campaign-workspace {
+  max-width: 850px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+.campaign-workspace .panel {
+  padding: 16px;
+  margin-block: 16px;
+}
+
+.campaign-workspace fieldset {
+  display: grid;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+}
+
+.campaign-workspace label {
+  display: grid;
+  gap: 4px;
+}
+
+.campaign-workspace button + button {
+  margin-inline-start: 8px;
+}
+
 .auth-switch button:hover {
   color: #d85170;
 }

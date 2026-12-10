@@ -20,6 +20,10 @@ test("direct links resolve only within the signed-in role", () => {
   assert.equal(resolveRoute("/creator/profile", "creator").kind, "creator");
   assert.equal(resolveRoute("/admin/campaigns", "creator").kind, "forbidden");
   assert.equal(resolveRoute("/creator/profile", "admin").kind, "forbidden");
+  assert.deepEqual(resolveRoute("/admin/open-campaigns", "admin"), { kind: "admin", page: "OpenCampaigns" });
+  assert.equal(resolveRoute("/admin/open-campaigns", "creator").kind, "forbidden");
+  assert.deepEqual(resolveRoute("/creator/campaigns/spring%20sale", "creator"), { kind: "campaigns", id: "spring%20sale" });
+  assert.equal(resolveRoute("/creator/campaigns/spring", "admin").kind, "forbidden");
   assert.equal(resolveRoute("/creator/missing", "creator").kind, "not-found");
   assert.equal(resolveRoute("//external.example", "creator").kind, "not-found");
 });

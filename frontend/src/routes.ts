@@ -2,6 +2,7 @@ export const adminRoutes = {
   Overview: "/admin",
   Influencers: "/admin/influencers",
   Campaigns: "/admin/campaigns",
+  OpenCampaigns: "/admin/open-campaigns",
   Calculator: "/admin/calculator",
   Settings: "/admin/settings",
   Import: "/admin/import",
@@ -19,5 +20,8 @@ export function resolveRoute(path: string, role: Role) {
   const page = (Object.keys(adminRoutes) as AdminPage[]).find((key) => adminRoutes[key] === path);
   if (page) return { kind: "admin", page } as const;
   if (path === "/creator" || path === "/creator/profile") return { kind: "creator" } as const;
+  if (path === "/creator/campaigns") return { kind: "campaigns" } as const;
+  const campaign = /^\/creator\/campaigns\/([^/]+)$/.exec(path);
+  if (campaign) return { kind: "campaigns", id: campaign[1] } as const;
   return { kind: "not-found" } as const;
 }
