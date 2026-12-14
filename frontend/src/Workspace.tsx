@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import App from "./App";
 import CampaignWorkspace from "./CampaignWorkspace";
+import CreatorProfileWorkspace from "./CreatorProfileWorkspace";
 import { ApiError } from "./api";
 import { apiRequest, useAuth } from "./Auth";
 import { adminRoutes, resolveRoute, type Role } from "./routes";
@@ -99,16 +100,5 @@ function RoleWorkspace() {
     return <App page={route.page} setPage={(page) => move(adminRoutes[page])} />;
   }
   if (route.kind === "campaigns") return <CampaignWorkspace key={route.id ?? "list"} id={route.id} />;
-  return (
-    <main className="auth-loading">
-      <nav aria-label="Creator workspace">
-        <a href="/creator" aria-current={path === "/creator" ? "page" : undefined}>Overview</a>{" · "}
-        <a href="/creator/profile" aria-current={path === "/creator/profile" ? "page" : undefined}>My profile</a>
-        {" · "}<a href="/creator/campaigns">Campaigns</a>
-      </nav>
-      <h1>{path === "/creator/profile" ? "My profile" : "Creator workspace"}</h1>
-      <p>{access.needsProfile ? "Your creator profile is incomplete. Profile editing is not available yet." : "Your creator profile is on file."}</p>
-      <button onClick={() => void signOut()}>Sign out</button>
-    </main>
-  );
+  return <CreatorProfileWorkspace path={path} needsProfile={access.needsProfile ?? false} signOut={signOut} />;
 }
