@@ -1,1 +1,9 @@
-export { default } from "../../backend/campaign-api.mjs";
+let campaignApiPromise;
+
+export default async function campaignApiHandler(req, res) {
+  campaignApiPromise ??= import("../../backend/campaign-api.mjs").then(
+    (module) => module.default,
+  );
+  const campaignApi = await campaignApiPromise;
+  return campaignApi(req, res);
+}
