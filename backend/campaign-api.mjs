@@ -6,6 +6,7 @@ import { matchExecutionRoute } from "./execution-api.mjs";
 import { matchFinanceRoute } from "./finance-api.mjs";
 import { matchNotificationRoute } from "./notification-api.mjs";
 import { matchAnalyticsRoute } from "./analytics-api.mjs";
+import { matchUserRoleRoute } from "./user-role-api.mjs";
 
 const actions = new Set(["publish", "pause", "close", "start", "complete", "cancel", "archive"]);
 const fields = new Set([
@@ -124,6 +125,7 @@ export function createCampaignHandler({ env = process.env, fetchImpl = fetch } =
       const me = url.pathname === "/api/v1/auth/me" && req.method === "GET";
       const dashboard = url.pathname === "/api/v1/dashboard/summary" && req.method === "GET";
       const creatorRoute = matchAnalyticsRoute(url.pathname, req.method)
+        ?? matchUserRoleRoute(url.pathname, req.method)
         ?? matchNotificationRoute(url.pathname, req.method) ?? matchFinanceRoute(url.pathname, req.method)
         ?? matchExecutionRoute(url.pathname, req.method) ?? matchCreatorRoute(url.pathname, req.method);
       if (!route && !me && !dashboard && !creatorRoute) fail(404, "Route not found.");
@@ -162,7 +164,8 @@ export function createCampaignHandler({ env = process.env, fetchImpl = fetch } =
       }
       if (me) {
         const role = await database("rpc/noor_role", token, { method: "POST", body: "{}" });
-        return respond(res, 200, { data: { id: user.id, email: user.email, role } });
+        const userRole = await database("rpc/noor_user_role", token, { method: "POST", body: "{}" });
+        return respond(res, 200, { data: { id: user.id, email: user.email, role, user_role: userRole } });
       }
       if (dashboard) {
         const data = await database("rpc/noor_dashboard_summary", token, { method: "POST", body: "{}" });

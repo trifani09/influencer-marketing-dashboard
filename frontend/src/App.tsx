@@ -41,11 +41,12 @@ import {
   YAxis,
 } from "recharts";
 import ProfileImport from "./ProfileImport";
+import UserRoleManager from "./UserRoleManager";
 import { importLocalCampaigns } from "./campaignMigration";
 import type { ImportedProfile } from "./profileTypes";
 import { compactCount } from "./formatters";
 import { supabaseClient, useAuth } from "./Auth";
-import type { AdminPage } from "./routes";
+import type { AdminPage, UserRole } from "./routes";
 
 type Influencer = {
   id: number;
@@ -334,7 +335,7 @@ function Avatar({ p, size = 40 }: { p: Influencer; size?: number }) {
     </span>
   );
 }
-function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) => void }) {
+function App({ page, userRole, setPage }: { page: AdminPage; userRole: UserRole; setPage: (page: AdminPage) => void }) {
   const { user, signOut } = useAuth();
   const peopleStorageKey = `creatorly-people:${user.id}`;
   const campaignsStorageKey = `creatorly-campaigns:${user.id}`;
@@ -1011,6 +1012,18 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
               <span>{label}</span>
             </button>
           ))}
+          {userRole !== "creator" && (
+            <button
+              className={`nav-item ${page === "Users" ? "active" : ""}`}
+              onClick={() => {
+                setPage("Users");
+                setMobileOpen(false);
+              }}
+            >
+              <Users size={17} />
+              <span>Users &amp; roles</span>
+            </button>
+          )}
         </nav>
         <div className="nav-title tools-label">PREFERENCES</div>
         <button
@@ -1039,7 +1052,7 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
           </button>
           <h1 className="topbar-title">
             {nav.find(({ page: destination }) => destination === page)?.label ??
-              (page === "Settings" ? "Settings" : "Add influencer")}
+              (page === "Settings" ? "Settings" : page === "Users" ? "Users & roles" : "Add influencer")}
           </h1>
           <div className="top-actions">
             <div
@@ -1085,6 +1098,7 @@ function App({ page, setPage }: { page: AdminPage; setPage: (page: AdminPage) =>
           </div>
         </header>
         <div className="page-wrap">
+          {page === "Users" && <UserRoleManager userRole={userRole} />}
           {page === "Overview" && (
             <>
               <div className="welcome-row">

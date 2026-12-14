@@ -1533,6 +1533,81 @@ body {
   font-weight: 700;
 }
 
+.user-role-page .role-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.user-role-page .role-summary {
+  padding: 18px;
+}
+
+.user-role-page .role-summary h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.user-role-page .role-summary p,
+.role-access-note {
+  color: #707b74;
+  font-size: 14px;
+}
+
+.role-table-wrap {
+  overflow-x: auto;
+  margin-top: 14px;
+}
+
+.role-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+}
+
+.role-table th,
+.role-table td {
+  padding: 13px 12px;
+  border-bottom: 1px solid #e5e9e6;
+  text-align: left;
+}
+
+.role-table th {
+  color: #707b74;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+
+.role-table td small {
+  display: block;
+  margin-top: 4px;
+  color: #707b74;
+}
+
+.role-table select {
+  min-width: 130px;
+}
+
+.role-save {
+  padding: 8px 12px;
+}
+
+.role-notice {
+  color: #26754b;
+}
+
+.role-error {
+  color: #a33244;
+}
+
+@media (max-width: 760px) {
+  .user-role-page .role-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .auth-switch button:hover {
   color: #d85170;
 }

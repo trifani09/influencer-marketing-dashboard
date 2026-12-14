@@ -4,11 +4,11 @@ import CampaignWorkspace from "./CampaignWorkspace";
 import CreatorProfileWorkspace from "./CreatorProfileWorkspace";
 import { ApiError } from "./api";
 import { apiRequest, useAuth } from "./Auth";
-import { adminRoutes, resolveRoute, type Role } from "./routes";
+import { adminRoutes, resolveRoute, type Role, type UserRole } from "./routes";
 type Access =
   | { state: "loading" }
   | { state: "error"; error: unknown }
-  | { state: "ready"; role: Role; needsProfile?: boolean };
+  | { state: "ready"; role: Role; userRole: UserRole; needsProfile?: boolean };
 
 function move(path: string, replace = false) {
   if (window.location.pathname === path) return;
@@ -40,9 +40,12 @@ function RoleWorkspace() {
     const { signal } = controller;
     async function resolveAccess() {
       try {
-        const { data } = await apiRequest<{ id: string; role: Role }>("/api/v1/auth/me", { signal });
+        const { data } = await apiRequest<{ id: string; role: Role; user_role: UserRole }>("/api/v1/auth/me", { signal });
         if (data?.id !== user.id || (data.role !== "admin" && data.role !== "creator")) {
           throw new Error("The dashboard API could not verify your role.");
+        }
+        if (!["admin", "superadmin", "creator"].includes(data.user_role)) {
+          throw new Error("The dashboard API returned an unsupported user role.");
         }
         let needsProfile = false;
         if (data.role === "creator") {
@@ -54,7 +57,7 @@ function RoleWorkspace() {
             needsProfile = true;
           }
         }
-        if (!signal.aborted) setAccess({ state: "ready", role: data.role, needsProfile });
+        if (!signal.aborted) setAccess({ state: "ready", role: data.role, userRole: data.user_role, needsProfile });
       } catch (error) {
         if (!signal.aborted) setAccess({ state: "error", error });
       }
@@ -97,7 +100,7 @@ function RoleWorkspace() {
   if (route.kind === "home") return null;
   if (route.kind === "admin") {
     if (route.page === "OpenCampaigns") return <CampaignWorkspace admin />;
-    return <App page={route.page} setPage={(page) => move(adminRoutes[page])} />;
+    return <App page={route.page} userRole={access.userRole} setPage={(page) => move(adminRoutes[page])} />;
   }
   if (route.kind === "campaigns") return <CampaignWorkspace key={route.id ?? "list"} id={route.id} />;
   return <CreatorProfileWorkspace path={path} needsProfile={access.needsProfile ?? false} signOut={signOut} />;

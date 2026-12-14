@@ -3,6 +3,7 @@ export const adminRoutes = {
   Influencers: "/admin/influencers",
   Campaigns: "/admin/campaigns",
   OpenCampaigns: "/admin/open-campaigns",
+  Users: "/admin/users",
   Calculator: "/admin/calculator",
   Settings: "/admin/settings",
   Import: "/admin/import",
@@ -10,6 +11,7 @@ export const adminRoutes = {
 
 export type AdminPage = keyof typeof adminRoutes;
 export type Role = "admin" | "creator";
+export type UserRole = "admin" | "superadmin" | "creator";
 
 export function resolveRoute(path: string, role: Role) {
   if (path === "/") return { kind: "home" } as const;
