@@ -14,7 +14,7 @@ The mirror row contains only an initial stub (`name`, `brand`, `goal`, default b
 
 `frontend/src/App.tsx` still loads `shared_campaign_records` in `loadSharedCampaigns`, creates and updates records through `persistCampaign`, and feeds list, summary cards, campaign detail, and campaign selection for influencer assignment from that state. The Phase 2 localStorage flow reads the local campaign key, backs it up, waits for export/import confirmation, then uses direct legacy reads/inserts to reconcile local data. It intentionally retains the local key and backup. These paths must remain protected until local data and database reconciliation are approved.
 
-Campaign assignment writes are stored in `shared_creator_records.record.campaignIds`; they are a separate legacy relationship consumer and cannot be retired by stopping the campaign mirror alone. Example seed migration `20261127_zhanglimei_example_campaign.sql` also inserts/updates/deletes specific legacy records and creator JSONB as a one-time seed operation; it is not a runtime mirror.
+Campaign assignment writes are stored in `shared_creator_records.record.campaignIds`; they are a separate legacy relationship consumer and cannot be retired by stopping the campaign mirror alone. Example seed migration `20261127000200_zhanglimei_example_campaign.sql` also inserts/updates/deletes specific legacy records and creator JSONB as a one-time seed operation; it is not a runtime mirror.
 
 ### Backend/schema consumers
 
