@@ -30,7 +30,7 @@ try {
   `);
   const migration = (name) => readFile(new URL(`../../supabase/migrations/${name}.sql`, import.meta.url), "utf8");
   for (const name of [
-    "20261127_shared_campaign_records", "20261127_shared_creator_records", "20261127_zhanglimei_example_campaign",
+    "20261127000000_shared_campaign_records", "20261127000100_shared_creator_records", "20261127000200_zhanglimei_example_campaign",
     "20261202_campaign_api_foundation", "20261203_campaign_reporting_and_applications",
     "20261204_creator_application_workflow", "20261205_creator_private_uploads",
     "20261206_creator_application_commands", "20261207_application_submission",
