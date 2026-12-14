@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "./api";
 import { apiRequest, useAuth } from "./Auth";
 import type { UserRole } from "./routes";
@@ -23,6 +23,8 @@ export default function UserRoleManager({ userRole }: { userRole: UserRole }) {
   const [drafts, setDrafts] = useState<Record<string, UserRole>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string>();
+  const [showInvite, setShowInvite] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -67,6 +69,28 @@ export default function UserRoleManager({ userRole }: { userRole: UserRole }) {
     } finally { setSaving(undefined); }
   }
 
+  async function inviteAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const email = String(form.get("email") ?? "").trim().toLowerCase();
+    const name = String(form.get("name") ?? "").trim();
+    const role = String(form.get("role") ?? "creator") as UserRole;
+    setInviting(true); setError(""); setNotice("");
+    try {
+      const result = await apiRequest<Account[]>("/api/v1/admin/user-roles", {
+        method: "POST", body: { email, name, role },
+      });
+      setAccounts(result.data);
+      setDrafts(Object.fromEntries(result.data.map((account) => [account.user_id, account.role])));
+      setShowInvite(false);
+      setNotice(`Undangan berhasil dikirim ke ${email}.`);
+      formElement.reset();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Undangan gagal dikirim.");
+    } finally { setInviting(false); }
+  }
+
   const superadmins = accounts.filter((account) => account.role === "superadmin").length;
 
   return (
@@ -77,6 +101,9 @@ export default function UserRoleManager({ userRole }: { userRole: UserRole }) {
           <h1>Users &amp; roles</h1>
           <p>Atur siapa yang dapat mengelola dashboard dan siapa yang dapat mendaftar campaign.</p>
         </div>
+        <button className="button button-dark" onClick={() => setShowInvite((open) => !open)}>
+          {showInvite ? "Tutup" : "+ Add account"}
+        </button>
       </div>
       <div className="role-summary-grid">
         {(Object.keys(roleDetails) as UserRole[]).map((role) => (
@@ -91,6 +118,23 @@ export default function UserRoleManager({ userRole }: { userRole: UserRole }) {
       </div>
       {notice && <p className="role-notice" role="status">{notice}</p>}
       {error && <p className="role-error" role="alert">{error}</p>}
+      {showInvite && <form className="panel invite-account-form" onSubmit={inviteAccount}>
+        <h2>Undang akun baru</h2>
+        <p>Supabase akan mengirim email untuk menyelesaikan pendaftaran dan membuat password.</p>
+        <fieldset disabled={inviting}>
+          <label>Nama (opsional)<input name="name" maxLength={200} autoComplete="name" /></label>
+          <label>Email<input name="email" type="email" required maxLength={320} autoComplete="email" /></label>
+          <label>Role awal<select name="role" defaultValue="creator">
+            <option value="creator">Creator</option>
+            <option value="admin">Admin</option>
+            {userRole === "superadmin" && <option value="superadmin">Superadmin</option>}
+          </select></label>
+          <div className="invite-actions">
+            <button className="button button-dark" type="submit">{inviting ? "Mengirim undangan…" : "Kirim undangan"}</button>
+            <button className="button button-outline" type="button" onClick={() => setShowInvite(false)}>Batal</button>
+          </div>
+        </fieldset>
+      </form>}
       {loading ? <p role="status">Memuat akun…</p> : accounts.length === 0 ? <p>Belum ada akun.</p> : (
         <div className="panel role-table-wrap">
           <table className="role-table">

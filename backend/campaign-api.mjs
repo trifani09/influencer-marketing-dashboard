@@ -125,7 +125,7 @@ export function createCampaignHandler({ env = process.env, fetchImpl = fetch } =
       const me = url.pathname === "/api/v1/auth/me" && req.method === "GET";
       const dashboard = url.pathname === "/api/v1/dashboard/summary" && req.method === "GET";
       const creatorRoute = matchAnalyticsRoute(url.pathname, req.method)
-        ?? matchUserRoleRoute(url.pathname, req.method)
+        ?? matchUserRoleRoute(url.pathname, req.method, { env, fetchImpl })
         ?? matchNotificationRoute(url.pathname, req.method) ?? matchFinanceRoute(url.pathname, req.method)
         ?? matchExecutionRoute(url.pathname, req.method) ?? matchCreatorRoute(url.pathname, req.method);
       if (!route && !me && !dashboard && !creatorRoute) fail(404, "Route not found.");

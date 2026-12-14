@@ -23,6 +23,8 @@ The repository root contains `vercel.json` and `api/[...path].js`. Together they
 1. In Vercel Project Settings, set **Root Directory** to the repository root (not `frontend` or `backend`).
 2. Keep the build settings from the root `vercel.json`: install `npm --prefix frontend install`, build `npm --prefix frontend run build`, output `frontend/dist`.
 3. Add environment variables in Vercel. The frontend needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. The API needs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `APP_ORIGIN` set to the exact deployed frontend origin.
+
+To invite accounts from Admin → Users & roles, also set `SUPABASE_SECRET_KEY` in the Vercel server environment. The legacy `SUPABASE_SERVICE_ROLE_KEY` name is accepted too. Keep this key server-side only; never use a `VITE_` prefix or expose it in the browser. Add the dashboard origin to Supabase Auth's allowed redirect URLs so invite links can return to the dashboard.
 4. For TikTok, add `PROFILE_PROVIDER=official`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, and `TIKTOK_REDIRECT_URI`. The redirect URI must be `https://<your-vercel-domain>/api/oauth/tiktok/callback` and match the URI registered in TikTok Developer.
 5. Add Meta credentials similarly if using Instagram Business Discovery. Keep all client secrets in Vercel environment variables; never expose them as `VITE_` variables or commit them.
 6. Redeploy after changing Root Directory or environment variables. Set `VITE_API_URL` only when the API is hosted on a different origin; with this same-origin setup leave it empty.
